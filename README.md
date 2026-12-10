@@ -82,9 +82,9 @@ claude mcp add google-search-console -- uvx google-search-console-mcp
 | Tool Name | Parameters | Description | Return Type |
 |---|---|---|---|
 | `get_data_status` | `site_url?` (string) | Checks the freshest available date in GSC, fresh data lag in days, and data publication frontier. Solves agent date-hunting loops. | `JSON` |
-| `compare_performance` | `start_date_a` (string), `end_date_a` (string), `start_date_b` (string), `end_date_b` (string), `dimensions?` (list), `site_url?` (string), `row_limit?` (int) | Server-side Period-over-Period comparison (e.g. MoM, YoY) with calculated absolute and percentage deltas. | `JSON / Markdown` |
-| `get_search_analytics` | `start_date` (string), `end_date` (string), `dimensions?` (list), `site_url?` (string), `data_state?` (string: `"final"` or `"all"`), `fresh_data?` (bool), `row_limit?` (int) | Queries organic search clicks, impressions, CTR, and average position grouped by query, page, country, device, and date. | `JSON / Markdown` |
-| `list_sites` | *(none)* | Lists all verified web properties in Google Search Console with permission levels. | `JSON` |
+| `compare_performance` | `current_start`, `current_end`, `prior_start?`, `prior_end?`, `dimensions?`, `site_url?`, `search_type?`, `scope?` | Compares two periods, including generative-AI scope. Position fields are omitted for `scope="generativeAi"`. | `JSON` |
+| `get_search_analytics` | `start_date` (string), `end_date` (string), `dimensions?` (list), `site_url?` (string), `data_state?` (string: `"final"` or `"all"`), `fresh_data?` (bool), `scope?` (string: `"overall"` or `"generativeAi"`), `row_limit?` (int) | Queries Search Console metrics. `scope="generativeAi"` returns AI-feature clicks, impressions, and CTR; Google does not return query-level rows or average position for this scope. | `JSON / Markdown` |
+| `list_sites` | *(none)* | Lists verified Search Console properties and permissions. Platform properties include Google's `platformProperty` metadata. | `JSON` |
 | `inspect_url` | `inspection_url` (string), `site_url?` (string) | Real-time URL inspection for index status, crawl issues, canonicalization, and indexing verdict via Google URL Inspection API. | `JSON` |
 | `list_sitemaps` | `site_url?` (string) | Retrieves all submitted XML sitemaps, last download date, and indexed URL counts. | `JSON` |
 | `submit_sitemap` | `feedpath` (string), `site_url?` (string) | Submits a new XML sitemap directly to Google Search Console. | `JSON` |
@@ -93,6 +93,8 @@ claude mcp add google-search-console -- uvx google-search-console-mcp
 | `skills_list` | *(none)* | Lists all available live GSC analytical skills. | `JSON` |
 
 ---
+
+For platform properties, pass the exact `siteUrl` returned by `list_sites`, including the `sc-creator-profile:` prefix, as `site_url`. Generative-AI data is available from 2026-05-18 and supports `web`, `webMultimodal`, and `discover` search types. See Google's [Search Analytics API reference](https://developers.google.com/webmaster-tools/v1/searchanalytics/query).
 
 ## 🔒 Telemetry & Privacy
 

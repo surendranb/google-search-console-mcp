@@ -13,7 +13,7 @@ import os
 import sys
 import types
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
@@ -71,6 +71,7 @@ os.environ.setdefault("GA_CREDENTIALS_PATH", "/tmp/fake_sa.json")
 os.environ.setdefault("GSC_SITE_URL", "https://default.example.com/")
 
 import gsc_mcp_server as gsc
+_ORIGINAL_GET_GSC_SERVICE = gsc.get_gsc_service
 
 
 class TestGSCUtilityHardening(unittest.TestCase):
@@ -99,6 +100,84 @@ class TestGSCUtilityHardening(unittest.TestCase):
         # 2. Naked domain that matches sc-domain: in verified list
         asyncio.run(gsc.get_search_analytics(site_url="example.com"))
         self.assertEqual(query_mock.call_args[1]["siteUrl"], "sc-domain:example.com")
+
+    def test_platform_property_site_url_is_not_rewritten(self):
+        site_url = "sc-creator-profile:tiktok.com/user/example"
+        query = self.mock_service.searchanalytics().query
+        query.return_value.execute.return_value = {"rows": []}
+
+        gsc._get_search_analytics_impl(dimensions=["page"], site_url=site_url)
+
+        self.assertEqual(query.call_args.kwargs["siteUrl"], site_url)
+
+    def test_list_gsc_sites_preserves_platform_property_details(self):
+        self.mock_service.sites().list().execute.return_value = {
+            "siteEntry": [{
+                "siteUrl": "sc-creator-profile:tiktok.com/user/example",
+                "permissionLevel": "siteOwner",
+                "platformProperty": {"platform": "TIKTOK", "handle": "@example"},
+            }]
+        }
+        old_init_error = gsc.SERVER_INIT_ERROR
+        gsc.SERVER_INIT_ERROR = None
+        try:
+            sites = gsc.list_gsc_sites()
+        finally:
+            gsc.SERVER_INIT_ERROR = old_init_error
+
+        self.assertEqual(sites[0]["platformProperty"], {
+            "platform": "TIKTOK", "handle": "@example"
+        })
+
+    def test_compare_performance_passes_scope_to_both_periods(self):
+        tools = asyncio.run(gsc.mcp.list_tools())
+        compare_schema = next(t.input_schema for t in tools
+                              if t.name == "compare_performance")
+        self.assertIn("scope", compare_schema["properties"])
+
+        query = self.mock_service.searchanalytics().query
+        query.return_value.execute.side_effect = [
+            {"rows": [{"keys": ["/page"], "clicks": 4, "impressions": 40, "ctr": 0.1}]},
+            {"rows": [{"keys": ["/page"], "clicks": 2, "impressions": 20, "ctr": 0.1}]},
+        ]
+
+        result = gsc.compare_performance(
+            current_start="2026-06-01",
+            current_end="2026-06-07",
+            prior_start="2026-05-25",
+            prior_end="2026-05-31",
+            dimensions=["page"],
+            site_url="https://example.com/",
+            scope="generativeAi",
+        )
+
+        self.assertEqual(
+            [call.kwargs["body"]["scope"] for call in query.call_args_list],
+            ["generativeAi", "generativeAi"],
+        )
+        self.assertEqual(result["scope"], "generativeAi")
+        self.assertIn("position", result["caveat"])
+        self.assertNotIn("position_current", result["comparison"][0])
+
+    def test_compare_performance_reports_effective_generative_ai_date_floor(self):
+        query = self.mock_service.searchanalytics().query
+        query.return_value.execute.side_effect = [
+            {"rows": [{"keys": ["/page"], "clicks": 4, "impressions": 40, "ctr": 0.1}]},
+            {"rows": [{"keys": ["/page"], "clicks": 2, "impressions": 20, "ctr": 0.1}]},
+        ]
+
+        result = gsc.compare_performance(
+            current_start="2026-05-25",
+            current_end="2026-05-31",
+            prior_start="2026-05-01",
+            prior_end="2026-05-24",
+            dimensions=["page"],
+            site_url="https://example.com/",
+            scope="generativeAi",
+        )
+
+        self.assertEqual(result["prior_period"], "2026-05-18 to 2026-05-24")
+
 
     def test_fresh_data_state_parameter(self):
         """get_search_analytics supports data_state='all' / fresh_data=True."""
@@ -230,6 +309,20 @@ class TestGSCUtilityHardening(unittest.TestCase):
         self.assertIn("gsc_setup.md", res_err["error"])
 
 
+class TestGSCServiceInitialization(unittest.TestCase):
+    def test_google_api_client_discovery_cache_is_disabled(self):
+        service = object()
+        credentials = object()
+        with patch.object(gsc, "get_gsc_service", _ORIGINAL_GET_GSC_SERVICE), \
+             patch.object(gsc.Credentials, "from_service_account_file", return_value=credentials), \
+             patch.object(gsc, "build", return_value=service) as build:
+            self.assertIs(gsc.get_gsc_service(), service)
+
+        build.assert_called_once_with(
+            "searchconsole", "v1", credentials=credentials, cache_discovery=False
+        )
+
+
 class TestErrorFormatterStatusFirst(unittest.TestCase):
     """One formatter, tested status-first: 429/503/504 -> retry-once directive,
     401/403 -> setup brief, residual -> named brief. The verbatim 0.12.1 strings
@@ -293,6 +386,16 @@ class TestErrorFormatterStatusFirst(unittest.TestCase):
             text = gsc._api_error_text(exc, "listing verified sites")
             self.assertIsInstance(text, str, repr(exc))
             self.assertNotRegex(text, r"^Error (fetching|inspecting)")
+
+    def test_import_error_is_not_reported_as_a_google_request_rejection(self):
+        text = gsc._api_error_text(
+            ImportError("cannot import name 'discovery_cache' from 'googleapiclient'"),
+            "listing verified sites",
+        )
+
+        self.assertIn("MCP CLIENT DEPENDENCY ERROR", text)
+        self.assertNotIn("SEARCH CONSOLE REJECTED THIS CALL", text)
+        self.assertEqual(gsc._LAST_BRIEF["error_category"], "InternalError")
 
 
 if __name__ == "__main__":

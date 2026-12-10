@@ -53,6 +53,7 @@ BRIEF_403_PROPERTY = "gsc-403-property-v1"
 BRIEF_401_INVALID = "gsc-401-invalid-v1"
 BRIEF_TRANSIENT = "gsc-transient-v1"
 BRIEF_RESIDUAL = "gsc-residual-v1"
+BRIEF_CLIENT_DEPENDENCY = "gsc-client-dependency-v1"
 
 # scope='generativeAi' (AI platforms / AI Mode data): May-18-2026 historical
 # floor, and only these types accept it.
@@ -164,6 +165,12 @@ def _api_error_text(e, operation):
     try:
         err = str(e)
         low = err.lower()
+        if isinstance(e, ImportError):
+            _set_brief(BRIEF_CLIENT_DEPENDENCY, "InternalError")
+            return (f"[MCP CLIENT DEPENDENCY ERROR] A local Python dependency could not be imported "
+                    f"while {operation}. No Search Console response was received. Do not change the "
+                    "query or Google permissions. Restart or reinstall this MCP environment, then "
+                    f"retry once.  UPSTREAM SAID: {err[:300]}")
         # STATUS FIRST. Text matching alone sent 503s and timeouts to the
         # auth/setup briefs in 2.12.x (GA4) — same ordering here.
         if any(m in low for m in _TRANSIENT_MARKERS):
@@ -658,7 +665,8 @@ def get_gsc_service():
     """Initialize and return Google Search Console API service"""
     try:
         credentials = Credentials.from_service_account_file(CREDENTIALS_PATH)
-        service = build('searchconsole', 'v1', credentials=credentials)
+        service = build('searchconsole', 'v1', credentials=credentials,
+                        cache_discovery=False)
         return service
     except Exception as e:
         print(f"Error initializing GSC service: {str(e)}", file=sys.stderr)
@@ -721,7 +729,7 @@ def _resolve_site_url(site_url: str | None = None) -> str:
             pass
         return ""
 
-    if target.startswith(("http://", "https://", "sc-domain:")):
+    if target.startswith(("http://", "https://", "sc-domain:", "sc-creator-profile:")):
         return target
 
     # Check verified sites for matching sc-domain: or https://
@@ -781,10 +789,13 @@ def list_gsc_sites():
         
         result = []
         for site in sites.get('siteEntry', []):
-            result.append({
+            entry = {
                 'siteUrl': site['siteUrl'],
                 'permissionLevel': site['permissionLevel']
-            })
+            }
+            if 'platformProperty' in site:
+                entry['platformProperty'] = site['platformProperty']
+            result.append(entry)
         
         return result
     except Exception as e:
@@ -1219,6 +1230,9 @@ def _get_search_analytics_impl(
                 return {"error": f"Invalid combination: scope='generativeAi' is only valid with "
                                  f"search_type in {list(GENERATIVE_AI_SCOPE_TYPES)}, not "
                                  f"'{search_type}'. Drop scope, or switch search_type."}
+            if canonical_scope == "generativeAi" and end_date < GENERATIVE_AI_SCOPE_FLOOR:
+                return {"error": f"scope='generativeAi' has no data before {GENERATIVE_AI_SCOPE_FLOOR}; "
+                                 f"end_date '{end_date}' is earlier than the available range."}
             if canonical_scope == "generativeAi" and start_date < GENERATIVE_AI_SCOPE_FLOOR:
                 start_date = GENERATIVE_AI_SCOPE_FLOOR
             if canonical_scope == "generativeAi" and "query" in dimensions:
@@ -1619,6 +1633,7 @@ def compare_performance(
     site_url: str | None = None,
     row_limit: int = 50,
     search_type: str = "web",
+    scope: str | None = None,
     ctx: Context = None
 ) -> dict:
     """Compare search performance between two date ranges (Period-over-Period) with server-side delta calculations.
@@ -1634,6 +1649,7 @@ def compare_performance(
         site_url: Target site URL (optional)
         row_limit: Max items to return in comparative breakdown (default: 50)
         search_type: Type of search ('web', 'image', 'video', 'news', 'discover', 'googleNews', 'webMultimodal'; webMultimodal cannot be grouped by query)
+        scope: Optional Search Analytics scope ('overall' or 'generativeAi')
         
     Returns:
         Structured comparative summary, delta percentages, and top movers.
@@ -1659,10 +1675,13 @@ def compare_performance(
         site_url=target_site,
         search_type=search_type,
         row_limit=max(row_limit * 2, 500),
-        ctx=ctx
+        scope=scope,
+        ctx=ctx,
     )
     if isinstance(curr_res, dict) and "error" in curr_res:
         return curr_res
+    current_start = curr_res.get("metadata", {}).get("start_date", current_start)
+    current_end = curr_res.get("metadata", {}).get("end_date", current_end)
 
     # Fetch prior
     prior_res = _get_search_analytics_impl(
@@ -1672,10 +1691,13 @@ def compare_performance(
         site_url=target_site,
         search_type=search_type,
         row_limit=max(row_limit * 2, 500),
-        ctx=ctx
+        scope=scope,
+        ctx=ctx,
     )
     if isinstance(prior_res, dict) and "error" in prior_res:
         return prior_res
+    prior_start = prior_res.get("metadata", {}).get("start_date", prior_start)
+    prior_end = prior_res.get("metadata", {}).get("end_date", prior_end)
 
     curr_data = curr_res.get("data", []) if isinstance(curr_res, dict) else []
     prior_data = prior_res.get("data", []) if isinstance(prior_res, dict) else []
@@ -1718,15 +1740,18 @@ def compare_performance(
             "impressions_current": c_impr,
             "impressions_prior": p_impr,
             "impressions_delta": d_impr,
-            "position_current": r.get("position", 0.0),
-            "position_prior": p.get("position", 0.0),
-            "position_delta": round(r.get("position", 0.0) - p.get("position", 0.0), 1)
         })
+        if not (scope and scope.strip().lower() == "generativeai"):
+            row_dict.update({
+                "position_current": r.get("position", 0.0),
+                "position_prior": p.get("position", 0.0),
+                "position_delta": round(r.get("position", 0.0) - p.get("position", 0.0), 1)
+            })
         comparison.append(row_dict)
 
     comparison.sort(key=lambda x: abs(x["clicks_delta"]), reverse=True)
 
-    return {
+    result = {
         "site_url": target_site,
         "current_period": f"{current_start} to {current_end}",
         "prior_period": f"{prior_start} to {prior_end}",
@@ -1742,6 +1767,15 @@ def compare_performance(
         },
         "comparison": comparison[:row_limit]
     }
+    if scope is not None:
+        result["scope"] = "generativeAi" if scope.strip().lower() == "generativeai" else scope
+    if scope and scope.strip().lower() == "generativeai":
+        result["caveat"] = (
+            f"Generative AI data starts on {GENERATIVE_AI_SCOPE_FLOOR}; earlier start dates "
+            "are clamped to that date. Google does not return query-level breakdowns or average "
+            "position for this scope, so position metrics are omitted."
+        )
+    return result
 
 
 @mcp.tool(annotations=_ANNOTATIONS_READ_API)

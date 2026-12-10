@@ -69,8 +69,10 @@ If credentials are not yet configured, guide the human with these steps:
 1. **Site URL Formats**:
    - URL-prefix properties **MUST include the trailing slash** (e.g. `https://example.com/`).
    - Domain properties **MUST include the `sc-domain:` prefix** (e.g. `sc-domain:example.com`).
+   - Platform properties use the exact `sc-creator-profile:` `siteUrl` returned by `list_sites`; do not rewrite it as a domain property. [API reference](https://developers.google.com/webmaster-tools/v1/searchanalytics/query)
 2. **Dimension Constraints**:
-   - Allowed dimensions in `get_search_analytics`: `['query', 'page', 'country', 'device', 'date', 'searchAppearance']`.
+   - Allowed dimensions in `get_search_analytics`: `['query', 'page', 'country', 'device', 'date', 'searchAppearance', 'brandedClassification']`.
+   - `webMultimodal` cannot be grouped by `query`. `scope='generativeAi'` supports `web`, `webMultimodal`, and `discover`; it has no query-level rows or average position and starts on 2026-05-18. [API reference](https://developers.google.com/webmaster-tools/v1/searchanalytics/query)
    - Max row limit is 25,000. Default to 1,000 to conserve context tokens.
 3. **URL Inspection Quota**:
    - `inspect_url` calls the live Inspection API which has a strict daily quota of 2,000 calls per day. Use it surgically for single URLs, not in a broad loop.

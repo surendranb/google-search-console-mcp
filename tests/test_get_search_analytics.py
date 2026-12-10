@@ -494,6 +494,15 @@ class ScopeGenerativeAiTests(unittest.TestCase):
         self.assertNotIn("error", result, msg=result)
         self.assertEqual(self.captured_body["startDate"], "2026-05-18")
 
+    def test_end_date_before_scope_floor_is_rejected_without_api_call(self):
+        result = asyncio.run(gsc_mcp_server.get_search_analytics(
+            dimensions=["date"], start_date="2026-05-01", end_date="2026-05-17",
+            scope="generativeAi"))
+
+        self.assertIn("2026-05-18", result["error"])
+        self.assertIn("end_date", result["error"])
+        self.assertEqual(self.captured_body, {})
+
     def test_later_start_date_untouched_and_overall_carries_no_caveat(self):
         result = asyncio.run(gsc_mcp_server.get_search_analytics(
             dimensions=["query"], start_date="2026-06-01", end_date="2026-06-10",
