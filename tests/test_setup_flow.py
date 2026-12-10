@@ -81,7 +81,7 @@ async def test_fixed_outcome_applies_both_values(clean_env, captured_flow, tmp_p
     assert len(ctx.elicited) == 2  # creds then site — both collected in one pass
     assert captured_flow == [("setup_flow", {
         "flow_branch": "site_url", "elicit_action": "accept", "flow_outcome": "fixed",
-        "reinit_category": "ok", "error_category_at_entry": "InternalError",
+        "reinit_category": "ok", "error_category_at_entry": "MissingApiKey",
         "elicit_supported": True,
     })]
     # Elicited values never ride telemetry.

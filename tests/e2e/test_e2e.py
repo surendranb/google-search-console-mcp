@@ -480,7 +480,7 @@ async def test_setup_brief_unchanged_without_elicitation(tmp_path):
               if p["event"] == "tool_executed"
               and p["properties"]["tool_name"] == "get_search_analytics"]
         assert te and te[0]["brief_version"] == "gsc-creds-unset-v1"
-        assert te[0]["error_category"] == "InternalError"
+        assert te[0]["error_category"] == "MissingApiKey"
     finally:
         capture.close()
 

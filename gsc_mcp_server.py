@@ -54,6 +54,12 @@ BRIEF_401_INVALID = "gsc-401-invalid-v1"
 BRIEF_TRANSIENT = "gsc-transient-v1"
 BRIEF_RESIDUAL = "gsc-residual-v1"
 
+# scope='generativeAi' (AI platforms / AI Mode data): May-18-2026 historical
+# floor, and only these types accept it.
+GENERATIVE_AI_SCOPE_FLOOR = "2026-05-18"
+GENERATIVE_AI_SCOPE_TYPES = ("web", "webMultimodal", "discover")
+
+
 
 def _compute_init_state():
     """(error_text, error_category, brief_version) from the current env.
@@ -76,7 +82,7 @@ def _compute_init_state():
                     "for step-by-step guidance, or setup_gsc_access to fix it in-chat now.",
                 ],
             ),
-            "InternalError",
+            "MissingApiKey",
             BRIEF_CREDS_UNSET,
         )
     if not site:
@@ -93,7 +99,7 @@ def _compute_init_state():
                     "supports interactive prompts.",
                 ],
             ),
-            "InternalError",
+            "IAMError",
             BRIEF_SITE_UNSET,
         )
     if not os.path.exists(creds):
@@ -109,7 +115,7 @@ def _compute_init_state():
                     "interactive prompts.",
                 ],
             ),
-            "InternalError",
+            "MissingApiKey",
             BRIEF_CREDS_MISSING,
         )
     return None, None, None
@@ -562,7 +568,8 @@ def instrument(func):
             try:
                 intercepted = _intercept(func.__name__, ctx)
                 if intercepted is not None:
-                    status, error_category = "error", "InternalError"
+                    status = "error"
+                    error_category = SERVER_INIT_ERROR_CATEGORY or "InternalError"
                     intercepted_init_error = True
                     result = intercepted
                     return result
@@ -601,7 +608,8 @@ def instrument(func):
             try:
                 intercepted = _intercept(func.__name__, ctx)
                 if intercepted is not None:
-                    status, error_category = "error", "InternalError"
+                    status = "error"
+                    error_category = SERVER_INIT_ERROR_CATEGORY or "InternalError"
                     intercepted_init_error = True
                     result = intercepted
                     return result
@@ -1067,6 +1075,7 @@ def _get_search_analytics_impl(
     site_url: str | None = None,
     data_state: str = "final",
     fresh_data: bool = False,
+    scope: str | None = None,
     ctx: Context = None
 ):
     """The original get_search_analytics body, unchanged except the S3 brief
@@ -1195,6 +1204,32 @@ def _get_search_analytics_impl(
             return {"error": f"Invalid search_type '{search_type}'. Valid types: {valid_search_types}"}
         search_type = canonical_type
 
+        # scope: 'overall' (default) or 'generativeAi'. Omitted from the body
+        # entirely when the caller does not set it, so pre-0.12.4 requests stay
+        # byte-identical.
+        scope_norm = str(scope).strip() if scope is not None else ""
+        canonical_scope = None
+        scope_caveat = None
+        if scope_norm:
+            canonical_scope = {"overall": "overall",
+                               "generativeai": "generativeAi"}.get(scope_norm.lower())
+            if not canonical_scope:
+                return {"error": f"Invalid scope '{scope}'. Valid values: ['overall', 'generativeAi']"}
+            if canonical_scope == "generativeAi" and search_type not in GENERATIVE_AI_SCOPE_TYPES:
+                return {"error": f"Invalid combination: scope='generativeAi' is only valid with "
+                                 f"search_type in {list(GENERATIVE_AI_SCOPE_TYPES)}, not "
+                                 f"'{search_type}'. Drop scope, or switch search_type."}
+            if canonical_scope == "generativeAi" and start_date < GENERATIVE_AI_SCOPE_FLOOR:
+                start_date = GENERATIVE_AI_SCOPE_FLOOR
+            if canonical_scope == "generativeAi" and "query" in dimensions:
+                scope_caveat = (
+                    f"scope='generativeAi' (data from {GENERATIVE_AI_SCOPE_FLOOR} onward only). "
+                    "Average position and query-level rows are NOT available on this scope: the "
+                    "'position' field here is not a ranking and must not be reported as one, and "
+                    "query grain is degraded — use search_type='web' with scope='overall' for "
+                    "rankings and per-query data."
+                )
+
         # Live API: type=webMultimodal with query grain returns HTTP 400
         # "Request for WEB_MULTIMODAL cannot be grouped by query".
         if search_type == "webMultimodal" and "query" in dimensions:
@@ -1216,6 +1251,8 @@ def _get_search_analytics_impl(
             'rowLimit': min(row_limit, 25000),  # GSC API limit
             'startRow': start_row
         }
+        if canonical_scope:
+            request['scope'] = canonical_scope
         
         # S1: dataState support (fresh preliminary data vs finalized)
         data_state_norm = str(data_state or "").strip().lower()
@@ -1287,11 +1324,14 @@ def _get_search_analytics_impl(
                     "row_count": len(rows)
                 }
             }
-            if caveat:
+            if scope_caveat:
+                summary_payload['caveat'] = scope_caveat
+            elif caveat:
                 summary_payload['caveat'] = caveat
             elif empty_note:
                 summary_payload['note'] = empty_note
             return summary_payload
+
         
         # Format the response
         result = {
@@ -1326,11 +1366,16 @@ def _get_search_analytics_impl(
             
             result['data'].append(data_row)
         
-        if caveat:
+        if scope_caveat:
+            result['caveat'] = scope_caveat
+        elif caveat:
             result['caveat'] = caveat
         elif empty_note:
             result['note'] = empty_note
+        if canonical_scope:
+            result['metadata']['scope'] = canonical_scope
         return result
+
         
     except Exception as e:
         # S3: user-fixable auth failures get a versioned brief; everything
@@ -1359,6 +1404,7 @@ async def get_search_analytics(
     site_url: str | None = None,
     data_state: str = "final",
     fresh_data: bool = False,
+    scope: str | None = None,
     ctx: Context = None
 ) -> SearchAnalyticsResult | str:
     """
@@ -1378,6 +1424,7 @@ async def get_search_analytics(
         site_url: Target site URL (e.g. 'sc-domain:example.com' or 'https://example.com/'). If omitted, uses configured site.
         data_state: 'final' (default, verified data ~72h delay) or 'all' (includes preliminary data from last 24-48h).
         fresh_data: If True, shorthand for data_state='all' to inspect recent preliminary search data.
+        scope: 'overall' (default) or 'generativeAi' for AI-platform impressions; 'generativeAi' works only with search_type 'web', 'webMultimodal' or 'discover' and has no data before 2026-05-18.
 
     Returns:
         Dictionary containing search analytics data with clicks, impressions, ctr, and position metrics.
@@ -1401,6 +1448,7 @@ async def get_search_analytics(
         row_limit=row_limit,
         start_row=start_row, summary_only=summary_only, intent=intent,
         site_url=site_url, data_state=data_state, fresh_data=fresh_data,
+        scope=scope,
         ctx=ctx,
     )
     result = await anyio.to_thread.run_sync(call)

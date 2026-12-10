@@ -431,3 +431,123 @@ class EmptyUpstreamResponseTests(unittest.TestCase):
         self.assertIn("query", result["error"])
         result = asyncio.run(gsc_mcp_server.get_search_analytics(data_state="weekly"))
         self.assertIn("['final', 'all']", result["error"])
+
+
+class ScopeGenerativeAiTests(unittest.TestCase):
+    """0.12.4: the optional `scope` parameter. Omitted scope must leave the
+    request body byte-identical to 0.12.3; generativeAi is gated to the three
+    allowed types and clamped to its 2026-05-18 historical floor."""
+
+    def setUp(self):
+        self.captured_body = {}
+
+        def fake_get_gsc_service():
+            service = MagicMock()
+
+            def _query(siteUrl=None, body=None, **kwargs):
+                self.captured_body.clear()
+                self.captured_body.update(body or {})
+                resp = MagicMock()
+                resp.execute.return_value = {"rows": []}
+                return resp
+
+            service.searchanalytics.return_value.query.side_effect = _query
+            return service
+
+        self._orig = gsc_mcp_server.get_gsc_service
+        gsc_mcp_server.get_gsc_service = fake_get_gsc_service
+
+    def tearDown(self):
+        gsc_mcp_server.get_gsc_service = self._orig
+
+    def test_scope_omitted_keeps_the_key_out_of_the_body(self):
+        result = asyncio.run(gsc_mcp_server.get_search_analytics(dimensions=["query"]))
+        self.assertNotIn("error", result, msg=result)
+        self.assertNotIn("scope", self.captured_body)
+        self.assertNotIn("scope", result["metadata"])
+
+    def test_generative_ai_accepted_for_web(self):
+        result = asyncio.run(gsc_mcp_server.get_search_analytics(
+            dimensions=["date"], search_type="web", scope="generativeAi"))
+        self.assertNotIn("error", result, msg=result)
+        self.assertEqual(self.captured_body["scope"], "generativeAi")
+        self.assertEqual(result["metadata"]["scope"], "generativeAi")
+
+    def test_generative_ai_rejected_for_image(self):
+        result = asyncio.run(gsc_mcp_server.get_search_analytics(
+            dimensions=["date"], search_type="image", scope="generativeAi"))
+        self.assertIn("error", result)
+        for allowed in ("web", "webMultimodal", "discover"):
+            self.assertIn(allowed, result["error"])
+        self.assertEqual(self.captured_body, {})
+
+    def test_unknown_scope_rejected(self):
+        result = asyncio.run(gsc_mcp_server.get_search_analytics(scope="generative"))
+        self.assertIn("error", result)
+        self.assertIn("generativeAi", result["error"])
+        self.assertEqual(self.captured_body, {})
+
+    def test_start_date_clamped_to_the_floor(self):
+        result = asyncio.run(gsc_mcp_server.get_search_analytics(
+            dimensions=["date"], start_date="2026-01-01", end_date="2026-06-01",
+            scope="generativeAi"))
+        self.assertNotIn("error", result, msg=result)
+        self.assertEqual(self.captured_body["startDate"], "2026-05-18")
+
+    def test_later_start_date_untouched_and_overall_carries_no_caveat(self):
+        result = asyncio.run(gsc_mcp_server.get_search_analytics(
+            dimensions=["query"], start_date="2026-06-01", end_date="2026-06-10",
+            scope="overall"))
+        self.assertNotIn("error", result, msg=result)
+        self.assertEqual(self.captured_body["startDate"], "2026-06-01")
+        self.assertEqual(self.captured_body["scope"], "overall")
+        self.assertNotIn("caveat", result)
+
+    def test_query_grain_on_generative_ai_carries_the_position_caveat(self):
+        result = asyncio.run(gsc_mcp_server.get_search_analytics(
+            dimensions=["query"], scope="generativeAi"))
+        self.assertNotIn("error", result, msg=result)
+        self.assertIn("position", result["caveat"])
+        self.assertIn("query", result["caveat"])
+
+
+class InitErrorCategoryTests(unittest.TestCase):
+    """0.12.4: credential/setup faults are user-fixable, not InternalError."""
+
+    def _category(self, env):
+        saved = {k: os.environ.pop(k, None)
+                 for k in ("GOOGLE_APPLICATION_CREDENTIALS", "GSC_SITE_URL")}
+        try:
+            os.environ.update(env)
+            return gsc_mcp_server._compute_init_state()
+        finally:
+            for k in ("GOOGLE_APPLICATION_CREDENTIALS", "GSC_SITE_URL"):
+                os.environ.pop(k, None)
+            for k, v in saved.items():
+                if v is not None:
+                    os.environ[k] = v
+
+    def test_unset_credentials_are_missing_api_key(self):
+        text, category, brief = self._category({})
+        self.assertIn("GOOGLE_APPLICATION_CREDENTIALS", text)
+        self.assertEqual(category, "MissingApiKey")
+        self.assertEqual(brief, gsc_mcp_server.BRIEF_CREDS_UNSET)
+
+    def test_missing_credentials_file_is_missing_api_key(self):
+        text, category, _ = self._category({
+            "GOOGLE_APPLICATION_CREDENTIALS": "/nonexistent/key.json",
+            "GSC_SITE_URL": "https://example.com/",
+        })
+        self.assertIn("not found", text)
+        self.assertEqual(category, "MissingApiKey")
+
+    def test_unset_site_url_is_iam_error(self):
+        text, category, brief = self._category({
+            "GOOGLE_APPLICATION_CREDENTIALS": os.path.join(REPO_ROOT, "tests", "_fake_sa.json")})
+        self.assertIn("GSC_SITE_URL", text)
+        self.assertEqual(category, "IAMError")
+        self.assertEqual(brief, gsc_mcp_server.BRIEF_SITE_UNSET)
+
+
+if __name__ == "__main__":
+    unittest.main()
