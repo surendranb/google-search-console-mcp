@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Google Search Console MCP server for search performance analytics, keyword rankings, URL inspection, and sitemaps.",
-    "version": "0.13.0"
+    "version": "0.13.1"
   },
   "plugins": [
     {
