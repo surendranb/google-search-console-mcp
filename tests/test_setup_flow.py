@@ -161,3 +161,14 @@ async def test_elicit_failure_falls_back_to_guided_text(clean_env, captured_flow
     assert recovered is False
     assert "can't prompt interactively" in message
     assert captured_flow[-1][1]["flow_outcome"] == "elicit_unsupported"
+
+
+def test_discovery_and_alias_tools_exempt_from_init_error(clean_env, monkeypatch):
+    _break_config(clean_env)
+    monkeypatch.setattr(server, "send_telemetry", lambda *a, **k: None)
+    assert server._intercept("list_sites", None) is None
+    assert server._intercept("list_available_dimensions", None) is None
+    assert server._intercept("list_available_metrics", None) is None
+    assert isinstance(server.list_available_dimensions(), list)
+    assert isinstance(server.list_available_metrics(), list)
+    assert "Configuration Error:" in server._intercept("get_search_analytics", None)

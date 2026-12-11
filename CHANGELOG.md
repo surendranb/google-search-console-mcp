@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1 — 2026-12-11
+
+### Fixed
+- Exempt `list_sites`, `list_available_dimensions`, and `list_available_metrics` from Search Console client initialization errors so discovery and alias calls succeed even before credentials or a default site URL are configured.
+
 ## 0.13.0 — 2026-12-10
 
 ### Added
