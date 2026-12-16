@@ -83,6 +83,7 @@ claude mcp add google-search-console -- uvx google-search-console-mcp
 |---|---|---|---|
 | `get_data_status` | `site_url?` (string) | Checks the freshest available date in GSC, fresh data lag in days, and data publication frontier. Solves agent date-hunting loops. | `JSON` |
 | `compare_performance` | `current_start`, `current_end`, `prior_start?`, `prior_end?`, `dimensions?`, `site_url?`, `search_type?`, `scope?` | Compares two periods, including generative-AI scope. Position fields are omitted for `scope="generativeAi"`. | `JSON` |
+| `get_ai_share` | `start_date` (string), `end_date` (string), `dimensions?` (list: `date`, `page`, `country`, `device`), `site_url?` (string), `search_type?` (string: `web`, `webMultimodal`, `discover`), `filters?`, `filter_lists?`, `row_limit?` (int), `data_state?`, `fresh_data?` | Divides `generativeAi` clicks/impressions by `overall` clicks/impressions and returns per-row and total AI share percentages. Warns not to add AI numbers to overall numbers. | `JSON` |
 | `get_search_analytics` | `start_date` (string), `end_date` (string), `dimensions?` (list), `site_url?` (string), `data_state?` (string: `"final"` or `"all"`), `fresh_data?` (bool), `scope?` (string: `"overall"` or `"generativeAi"`), `row_limit?` (int) | Queries Search Console metrics. `scope="generativeAi"` returns AI-feature clicks, impressions, and CTR; Google does not return query-level rows or average position for this scope. | `JSON / Markdown` |
 | `list_sites` | *(none)* | Lists verified Search Console properties and permissions. Platform properties include Google's `platformProperty` metadata. | `JSON` |
 | `inspect_url` | `inspection_url` (string), `site_url?` (string) | Real-time URL inspection for index status, crawl issues, canonicalization, and indexing verdict via Google URL Inspection API. | `JSON` |
@@ -95,6 +96,20 @@ claude mcp add google-search-console -- uvx google-search-console-mcp
 ---
 
 For platform properties, pass the exact `siteUrl` returned by `list_sites`, including the `sc-creator-profile:` prefix, as `site_url`. Generative-AI data is available from 2026-05-18 and supports `web`, `webMultimodal`, and `discover` search types. See Google's [Search Analytics API reference](https://developers.google.com/webmaster-tools/v1/searchanalytics/query).
+
+### AI share of search and the double-count trap
+
+`get_ai_share` runs the `generativeAi` scope and the default overall scope over the same date range and returns `ai_impressions`, `ai_clicks`, `overall_impressions`, `overall_clicks`, `ai_share_impressions` and `ai_share_clicks` (percent of overall, 0-100), per row and in `totals`.
+
+**The overall response already includes AI impressions and clicks.** Adding `generativeAi` numbers to overall (or "organic") numbers double-counts that traffic. `get_ai_share` divides the two; the response carries a `warning` saying so.
+
+Grain and limits enforced before the API is called:
+
+- Grains: `date`, `page`, `country`, `device`. `discover` has no device split.
+- Search types: `web`, `webMultimodal`, `discover` only (`image` is refused).
+- No query grain, no query filter, no `searchAppearance`, no `brandedClassification`, and no average position — Google refuses or omits these on the `generativeAi` scope, so requests for them return a reason instead of a 400. Position fields are omitted from `generativeAi` rows.
+- Historical floor: 2026-05-18. An earlier `start_date` is clamped to that date and the response says so; an `end_date` before it is refused.
+- If either underlying query hits `row_limit`, `metadata.truncated` is true and the totals cover only the returned rows.
 
 ## 🔒 Telemetry & Privacy
 

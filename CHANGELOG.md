@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.2 — 2026-12-16
+
+### Added
+- `get_ai_share` computes AI share of search: `generativeAi` impressions and clicks divided by overall impressions and clicks, per row and in totals, at `date`, `page`, `country`, or `device` grain.
+- The AI-share response carries a `warning` that the default `overall` response already includes generative-AI traffic, so adding the two double-counts. `get_search_analytics` with `scope="generativeAi"` carries the same caveat.
+
+### Changed
+- `scope="generativeAi"` now refuses query grain, query filters, `searchAppearance`, `brandedClassification`, and `discover` + `device` before calling Google, instead of returning an opaque 400.
+- `scope="generativeAi"` rows omit `position` (the scope has no average position).
+- A clamped `generativeAi` start date reports the clamp, its reason, and `metadata.date_clamped_from`.
+
 ## 0.13.1 — 2026-12-11
 
 ### Fixed
