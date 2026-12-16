@@ -59,6 +59,12 @@ BRIEF_CLIENT_DEPENDENCY = "gsc-client-dependency-v1"
 # floor, and only these types accept it.
 GENERATIVE_AI_SCOPE_FLOOR = "2026-05-18"
 GENERATIVE_AI_SCOPE_TYPES = ("web", "webMultimodal", "discover")
+AI_SHARE_DIMENSIONS = ("date", "page", "country", "device")
+AI_SHARE_WARNING = (
+    "DO NOT ADD generativeAi impressions or clicks to overall figures: the default 'overall' "
+    "response ALREADY INCLUDES generativeAi traffic, so summing the two double-counts. AI share "
+    "is generativeAi divided by overall — a subset ratio, never a sum."
+)
 
 
 
@@ -1024,6 +1030,8 @@ Dimension = Literal[
     "search_appearance", "searchappearance",
 ]
 
+AiShareDimension = Literal["date", "page", "country", "device"]
+
 
 def _branded_caveat(service, target_site: str, start_date: str, end_date: str,
                     search_type: str, data_state: str) -> str:
@@ -1230,6 +1238,7 @@ def _get_search_analytics_impl(
         scope_norm = str(scope).strip() if scope is not None else ""
         canonical_scope = None
         scope_caveat = None
+        clamped_from = None
         if scope_norm:
             canonical_scope = {"overall": "overall",
                                "generativeai": "generativeAi"}.get(scope_norm.lower())
@@ -1240,18 +1249,41 @@ def _get_search_analytics_impl(
                                  f"search_type in {list(GENERATIVE_AI_SCOPE_TYPES)}, not "
                                  f"'{search_type}'. Drop scope, or switch search_type."}
             if canonical_scope == "generativeAi" and end_date < GENERATIVE_AI_SCOPE_FLOOR:
-                return {"error": f"scope='generativeAi' has no data before {GENERATIVE_AI_SCOPE_FLOOR}; "
-                                 f"end_date '{end_date}' is earlier than the available range."}
+                return {"error": f"scope='generativeAi' has no data before {GENERATIVE_AI_SCOPE_FLOOR} "
+                                 f"(the scope's historical floor); end_date '{end_date}' is earlier "
+                                 "than the available range."}
             if canonical_scope == "generativeAi" and start_date < GENERATIVE_AI_SCOPE_FLOOR:
+                clamped_from = start_date
                 start_date = GENERATIVE_AI_SCOPE_FLOOR
-            if canonical_scope == "generativeAi" and "query" in dimensions:
-                scope_caveat = (
-                    f"scope='generativeAi' (data from {GENERATIVE_AI_SCOPE_FLOOR} onward only). "
-                    "Average position and query-level rows are NOT available on this scope: the "
-                    "'position' field here is not a ranking and must not be reported as one, and "
-                    "query grain is degraded — use search_type='web' with scope='overall' for "
-                    "rankings and per-query data."
-                )
+            if canonical_scope == "generativeAi":
+                # Refuse what the API refuses, before it becomes an opaque 400.
+                for unsupported_dim in ("query", "searchAppearance", "brandedClassification"):
+                    if unsupported_dim in dimensions:
+                        return {"error": (
+                            f"Invalid combination: scope='generativeAi' does not support dimension "
+                            f"'{unsupported_dim}' — Google rejects it on this scope. Use one of "
+                            f"{list(AI_SHARE_DIMENSIONS)} for generativeAi, or drop scope for "
+                            "'query', 'searchAppearance' and 'brandedClassification'."
+                        )}
+                if any(f.get('dimension') == "query" for f in request_filters):
+                    return {"error": (
+                        "Invalid combination: scope='generativeAi' does not support a query filter — "
+                        "Google rejects filtering this scope by query. Drop the query filter, or "
+                        "drop scope='generativeAi'."
+                    )}
+                if search_type == "discover" and "device" in dimensions:
+                    return {"error": (
+                        "Invalid combination: search_type='discover' has no device split — Google "
+                        "does not return a device breakdown for discover. Drop 'device' from "
+                        "dimensions, or use search_type='web'."
+                    )}
+                scope_caveat_parts = [AI_SHARE_WARNING]
+                if clamped_from:
+                    scope_caveat_parts.insert(0, (
+                        f"start_date '{clamped_from}' was clamped to {GENERATIVE_AI_SCOPE_FLOOR}: "
+                        "the generativeAi scope has no data before that historical floor."
+                    ))
+                scope_caveat = " ".join(scope_caveat_parts)
 
         # Live API: type=webMultimodal with query grain returns HTTP 400
         # "Request for WEB_MULTIMODAL cannot be grouped by query".
@@ -1385,7 +1417,8 @@ def _get_search_analytics_impl(
             data_row['clicks'] = row.get('clicks') or 0
             data_row['impressions'] = row.get('impressions') or 0
             data_row['ctr'] = round((row.get('ctr') or 0.0) * 100, 2)  # Convert to percentage
-            data_row['position'] = round(row.get('position') or 0.0, 1)
+            if canonical_scope != "generativeAi":
+                data_row['position'] = round(row.get('position') or 0.0, 1)
             
             result['data'].append(data_row)
         
@@ -1397,6 +1430,8 @@ def _get_search_analytics_impl(
             result['note'] = empty_note
         if canonical_scope:
             result['metadata']['scope'] = canonical_scope
+        if clamped_from:
+            result['metadata']['date_clamped_from'] = clamped_from
         return result
 
         
@@ -1447,7 +1482,7 @@ async def get_search_analytics(
         site_url: Target site URL (e.g. 'sc-domain:example.com' or 'https://example.com/'). If omitted, uses configured site.
         data_state: 'final' (default, verified data ~72h delay) or 'all' (includes preliminary data from last 24-48h).
         fresh_data: If True, shorthand for data_state='all' to inspect recent preliminary search data.
-        scope: 'overall' (default) or 'generativeAi' for AI-platform impressions; 'generativeAi' works only with search_type 'web', 'webMultimodal' or 'discover' and has no data before 2026-05-18.
+        scope: 'overall' (default) or 'generativeAi' for AI-platform impressions; 'generativeAi' works only with search_type 'web', 'webMultimodal' or 'discover', supports dimensions date/page/country/device (discover has no device split), and has no data before 2026-05-18 (earlier start dates are clamped). Requests for query grain, a query filter, searchAppearance or brandedClassification on the generativeAi scope are refused because Google rejects them. The generativeAi scope has no average position, so position fields are omitted. Never add generativeAi numbers to overall numbers: overall ALREADY INCLUDES generativeAi, so summing them double-counts.
 
     Returns:
         Dictionary containing search analytics data with clicks, impressions, ctr, and position metrics.
@@ -1491,6 +1526,176 @@ async def get_search_analytics(
     except Exception:
         pass
 
+    return result
+
+
+@mcp.tool(annotations=_ANNOTATIONS_READ_API)
+@instrument
+def get_ai_share(
+    start_date: str,
+    end_date: str,
+    dimensions: list[AiShareDimension] = ["date"],
+    site_url: str | None = None,
+    search_type: str = "web",
+    filters: list[dict] | None = None,
+    filter_lists: list[dict] | None = None,
+    row_limit: int = 1000,
+    data_state: str = "final",
+    fresh_data: bool = False,
+    ctx: Context = None,
+) -> dict:
+    """Compute AI share of search: generativeAi impressions and clicks divided by overall impressions and clicks, over a date range, at date/page/country/device grain.
+
+    Runs two Search Console queries on the same date range and grain — scope='generativeAi' and the default overall scope — and returns per-row and total shares as percentages (0-100).
+
+    DOUBLE-COUNT TRAP: the default 'overall' response ALREADY INCLUDES generativeAi impressions and clicks. Never add generativeAi numbers to overall/organic numbers — that double-counts. This tool divides them; it never sums them.
+
+    Limits enforced before the API is called: generativeAi has no data before 2026-05-18 (earlier start dates are clamped and reported), supports only search_type 'web', 'webMultimodal' or 'discover', and does not support query grain, query filters, searchAppearance, brandedClassification or average position. discover has no device split. Unsupported requests are refused with a reason instead of an opaque 400.
+
+    Args:
+        start_date: Start of the range (YYYY-MM-DD). Clamped to 2026-05-18 when earlier.
+        end_date: End of the range (YYYY-MM-DD). Must be on or after 2026-05-18.
+        dimensions: Grain for both queries — 'date', 'page', 'country' or 'device' (default ['date']). discover cannot use 'device'.
+        site_url: Target site URL (optional).
+        search_type: 'web' (default), 'webMultimodal' or 'discover'.
+        filters: Optional Search Console filters (query filters are refused on the generativeAi scope).
+        filter_lists: Optional multi-value country/device filters.
+        row_limit: Max rows per query (default 1000, max 25000). If hit, totals cover only returned rows and 'truncated' is true.
+        data_state: 'final' (default) or 'all'.
+        fresh_data: Shorthand for data_state='all'.
+        ctx: MCP context (internal).
+
+    Returns:
+        Dictionary with 'rows' (per-grain overall and ai clicks/impressions plus ai_share_impressions and ai_share_clicks percentages), 'totals', 'warning' (the double-count guard), and 'metadata'. No position field: Google does not return average position for the generativeAi scope.
+    """
+    target_site = _resolve_site_url(site_url)
+    if not target_site:
+        return {"error": "No site_url provided and no default GSC_SITE_URL configured."}
+
+    try:
+        start_dt = datetime.strptime(str(start_date), "%Y-%m-%d")
+        end_dt = datetime.strptime(str(end_date), "%Y-%m-%d")
+    except ValueError:
+        return {"error": "Invalid date: start_date and end_date must be YYYY-MM-DD strings."}
+    if end_dt < start_dt:
+        return {"error": f"Invalid date range: end_date '{end_date}' is earlier than start_date '{start_date}'."}
+    if end_date < GENERATIVE_AI_SCOPE_FLOOR:
+        return {"error": f"scope='generativeAi' has no data before {GENERATIVE_AI_SCOPE_FLOOR} "
+                         f"(the scope's historical floor); end_date '{end_date}' is earlier than "
+                         "the available range, so no AI share exists for this window."}
+    clamped_from = None
+    if start_date < GENERATIVE_AI_SCOPE_FLOOR:
+        clamped_from = start_date
+        start_date = GENERATIVE_AI_SCOPE_FLOOR
+
+    # The generativeAi query validates the scope, search type, grain, filters
+    # and dates before any API call, so an unsupported request stops here.
+    ai_res = _get_search_analytics_impl(
+        dimensions=dimensions, start_date=start_date, end_date=end_date,
+        filters=filters, filter_lists=filter_lists, search_type=search_type,
+        row_limit=row_limit, site_url=target_site, data_state=data_state,
+        fresh_data=fresh_data, scope="generativeAi", ctx=ctx)
+    if isinstance(ai_res, dict) and "error" in ai_res:
+        return ai_res
+
+    meta = ai_res.get("metadata", {})
+    dims = meta.get("dimensions") or ["date"]
+    eff_start, eff_end = meta.get("start_date", start_date), meta.get("end_date", end_date)
+
+    # Overall scope: omit `scope` so this is the API default (which includes AI).
+    overall_res = _get_search_analytics_impl(
+        dimensions=dims, start_date=eff_start, end_date=eff_end,
+        filters=filters, filter_lists=filter_lists,
+        search_type=meta.get("search_type", search_type), row_limit=row_limit,
+        site_url=target_site, data_state=data_state, fresh_data=fresh_data,
+        scope=None, ctx=None)
+    if isinstance(overall_res, dict) and "error" in overall_res:
+        return overall_res
+
+    ai_rows = ai_res.get("data") or []
+    overall_rows = overall_res.get("data") or []
+
+    def _key(row):
+        return tuple(str(row.get(d, "")) for d in dims)
+
+    ai_map = {_key(r): r for r in ai_rows}
+    overall_map = {_key(r): r for r in overall_rows}
+    keys, seen = [], set()
+    for r in overall_rows + ai_rows:
+        k = _key(r)
+        if k not in seen:
+            seen.add(k)
+            keys.append(k)
+
+    def _pct(part, whole):
+        return round((part / whole) * 100, 2) if whole > 0 else None
+
+    rows = []
+    for k in keys:
+        a, o = ai_map.get(k, {}), overall_map.get(k, {})
+        ai_imp, ai_clk = int(a.get("impressions") or 0), int(a.get("clicks") or 0)
+        ov_imp, ov_clk = int(o.get("impressions") or 0), int(o.get("clicks") or 0)
+        row = {d: k[i] for i, d in enumerate(dims)}
+        row.update({
+            "overall_impressions": ov_imp,
+            "overall_clicks": ov_clk,
+            "ai_impressions": ai_imp,
+            "ai_clicks": ai_clk,
+            "ai_share_impressions": _pct(ai_imp, ov_imp),
+            "ai_share_clicks": _pct(ai_clk, ov_clk),
+        })
+        rows.append(row)
+
+    ai_imp_t = sum(r["ai_impressions"] for r in rows)
+    ai_clk_t = sum(r["ai_clicks"] for r in rows)
+    ov_imp_t = sum(r["overall_impressions"] for r in rows)
+    ov_clk_t = sum(r["overall_clicks"] for r in rows)
+    eff_limit = meta.get("row_limit", row_limit)
+    truncated = (len(ai_rows) >= eff_limit) or (len(overall_rows) >= eff_limit)
+
+    result = {
+        "site_url": target_site,
+        "start_date": eff_start,
+        "end_date": eff_end,
+        "dimensions": dims,
+        "search_type": meta.get("search_type", search_type),
+        "data_state": meta.get("data_state"),
+        "share_unit": "percent",
+        "warning": AI_SHARE_WARNING,
+        "totals": {
+            "overall_impressions": ov_imp_t,
+            "overall_clicks": ov_clk_t,
+            "ai_impressions": ai_imp_t,
+            "ai_clicks": ai_clk_t,
+            "ai_share_impressions": _pct(ai_imp_t, ov_imp_t),
+            "ai_share_clicks": _pct(ai_clk_t, ov_clk_t),
+        },
+        "rows": rows,
+        "metadata": {
+            "total_rows": len(rows),
+            "row_limit": eff_limit,
+            "truncated": truncated,
+        },
+    }
+    if clamped_from:
+        result["date_clamp"] = (
+            f"start_date '{clamped_from}' was clamped to {GENERATIVE_AI_SCOPE_FLOOR}: the "
+            "generativeAi scope has no data before that historical floor."
+        )
+        result["metadata"]["date_clamped_from"] = clamped_from
+    if truncated:
+        result["truncated_note"] = (
+            f"Results are truncated: at least one query returned {eff_limit} rows (the row_limit), "
+            "so totals and shares cover only the returned rows, not the full property. Raise "
+            "row_limit or narrow the range/grain."
+        )
+    if not rows:
+        result["note"] = (
+            f"No rows for {target_site} between {eff_start} and {eff_end} "
+            f"(search_type={result['search_type']}, dimensions={dims}). This is not an error and "
+            "not proof of zero AI traffic. NEXT CALL: get_data_status(site_url=...) to read the "
+            "latest published date, then re-query a window ending on or before it."
+        )
     return result
 
 

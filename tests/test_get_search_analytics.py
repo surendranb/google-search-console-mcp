@@ -512,12 +512,52 @@ class ScopeGenerativeAiTests(unittest.TestCase):
         self.assertEqual(self.captured_body["scope"], "overall")
         self.assertNotIn("caveat", result)
 
-    def test_query_grain_on_generative_ai_carries_the_position_caveat(self):
+    def test_query_grain_on_generative_ai_is_refused_without_api_call(self):
         result = asyncio.run(gsc_mcp_server.get_search_analytics(
             dimensions=["query"], scope="generativeAi"))
+        self.assertIn("error", result)
+        self.assertIn("query", result["error"])
+        self.assertIn("page", result["error"])
+        self.assertEqual(self.captured_body, {})
+
+    def test_query_filter_on_generative_ai_is_refused_without_api_call(self):
+        result = asyncio.run(gsc_mcp_server.get_search_analytics(
+            dimensions=["date"], scope="generativeAi",
+            filters=[{"dimension": "query", "operator": "contains", "expression": "ai"}]))
+        self.assertIn("error", result)
+        self.assertIn("query filter", result["error"])
+        self.assertEqual(self.captured_body, {})
+
+    def test_search_appearance_and_branded_are_refused_on_generative_ai(self):
+        for dim in ("searchAppearance", "brandedClassification"):
+            result = asyncio.run(gsc_mcp_server.get_search_analytics(
+                dimensions=[dim], scope="generativeAi"))
+            self.assertIn("error", result, msg=dim)
+            self.assertIn(dim, result["error"])
+            self.assertEqual(self.captured_body, {})
+
+    def test_discover_device_split_is_refused(self):
+        result = asyncio.run(gsc_mcp_server.get_search_analytics(
+            dimensions=["device"], search_type="discover", scope="generativeAi"))
+        self.assertIn("error", result)
+        self.assertIn("device", result["error"])
+        self.assertEqual(self.captured_body, {})
+
+    def test_clamped_start_is_reported_with_its_reason(self):
+        result = asyncio.run(gsc_mcp_server.get_search_analytics(
+            dimensions=["date"], start_date="2026-01-01", end_date="2026-06-01",
+            scope="generativeAi"))
         self.assertNotIn("error", result, msg=result)
-        self.assertIn("position", result["caveat"])
-        self.assertIn("query", result["caveat"])
+        self.assertIn("2026-05-18", result["caveat"])
+        self.assertIn("clamped", result["caveat"])
+        self.assertEqual(result["metadata"]["date_clamped_from"], "2026-01-01")
+
+    def test_generative_ai_caveat_carries_the_double_count_warning(self):
+        result = asyncio.run(gsc_mcp_server.get_search_analytics(
+            dimensions=["date"], scope="generativeAi"))
+        self.assertNotIn("error", result, msg=result)
+        self.assertIn("double-count", result["caveat"])
+        self.assertIn("ALREADY INCLUDES", result["caveat"])
 
 
 class InitErrorCategoryTests(unittest.TestCase):
