@@ -111,6 +111,24 @@ Grain and limits enforced before the API is called:
 - Historical floor: 2026-05-18. An earlier `start_date` is clamped to that date and the response says so; an `end_date` before it is refused.
 - If either underlying query hits `row_limit`, `metadata.truncated` is true and the totals cover only the returned rows.
 
+## Compared with Google's own Search Console MCP
+
+On 2026-12-23 an unauthenticated `POST https://searchconsole.googleapis.com/mcp` with `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` returned HTTP 200 and two read-only tools: `query` and `sites_list`. An unauthenticated `tools/call` on `sites_list` returned HTTP 401: "Request is missing required authentication credential. Expected OAuth 2 access token". Google publishes no documentation for this endpoint; it was reported on 2026-12-22 by [Search Engine Roundtable](https://www.seroundtable.com/google-search-console-mcp-42834.html) and [Search Engine Journal](https://www.searchenginejournal.com/google-server-lets-ai-assistants-query-search-console-data/602670/).
+
+This server (0.13.2) exposes 11 tools. The table compares only what the 2026-12-23 probe and this README support.
+
+| Capability | Google's endpoint (`https://searchconsole.googleapis.com/mcp`, probed 2026-12-23) | This server (0.13.2) |
+|---|---|---|
+| Tools exposed | 2: `query`, `sites_list` | 11: `get_search_analytics`, `get_data_status`, `compare_performance`, `get_ai_share`, `list_sites`, `inspect_url`, `list_sitemaps`, `submit_sitemap`, `delete_sitemap`, `skills_list`, `skill_read` |
+| URL inspection | no tool exposed | `inspect_url` |
+| Sitemaps | no tool exposed | `list_sitemaps`, `submit_sitemap`, `delete_sitemap` |
+| Generative-AI scope | `query` input schema includes `scope` and `searchType` | `get_search_analytics` accepts `scope="generativeAi"`; `get_ai_share` divides AI clicks/impressions by overall and returns a warning that overall already includes AI rows (double-count guard) |
+| Data freshness | `query` input schema includes `dataState`; no freshness tool exposed | `get_data_status` reports the freshest available date and data lag |
+| Auth | OAuth 2 access token (401 without one); full auth flow not verified | service account JSON key via `GOOGLE_APPLICATION_CREDENTIALS` |
+| Documentation | undocumented by Google as of 2026-12-23 | README, CHANGELOG, `llms.txt` |
+
+---
+
 ## 🔒 Telemetry & Privacy
 
 This package collects anonymous, non-PII diagnostic telemetry (command executions, latency, error codes) to improve tool reliability. No queries, user credentials, personal data, source code, or environment variables are ever collected or stored.

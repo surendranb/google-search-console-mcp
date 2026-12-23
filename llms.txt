@@ -16,6 +16,10 @@
 - `submit_sitemap(site_url, feedpath)`: Submits new sitemap.
 - `delete_sitemap(site_url, feedpath)`: Deletes sitemap.
 
+## Google's own Search Console MCP
+- Google's endpoint (probed 2026-12-23, undocumented): https://searchconsole.googleapis.com/mcp — exposes 2 read-only tools, `query` and `sites_list`.
+- This server adds `inspect_url`, `list_sitemaps` / `submit_sitemap` / `delete_sitemap`, `get_data_status`, `get_ai_share` (AI share with a double-count guard), and `skills_list` / `skill_read`: 11 tools total.
+
 ## Environment Variables
 - `GSC_SITE_URL`: Default verified property URL.
 - `GOOGLE_APPLICATION_CREDENTIALS`: Path to service account JSON key file.
