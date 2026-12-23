@@ -124,6 +124,10 @@ npx -y google-search-console-mcp
 <section id="the-bridge" class="space-y-6">
 <div class="kicker">02 / Capabilities</div>
 <h2>The Search Console Bridge</h2>
+<div class="p-4 bg-[#fbfbfa] rounded-lg border border-[#e5e6e4] text-xs space-y-1.5">
+<b>Compared with Google's own Search Console MCP (probed 2026-12-23)</b>
+<p class="text-[#747982] leading-relaxed !mb-0">Google's <code>https://searchconsole.googleapis.com/mcp</code> returned 2 read-only tools (<code>query</code>, <code>sites_list</code>), requires an OAuth 2 access token, and is undocumented (<a href="https://www.seroundtable.com/google-search-console-mcp-42834.html">Search Engine Roundtable</a>, <a href="https://www.searchenginejournal.com/google-server-lets-ai-assistants-query-search-console-data/602670/">Search Engine Journal</a>, 2026-12-22). This server ships 11 tools: it adds <code>inspect_url</code>, sitemap list/submit/delete, <code>get_data_status</code>, and <code>get_ai_share</code> (AI share of search with a double-count guard).</p>
+</div>
 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
 <div class="p-4 bg-[#fbfbfa] rounded-lg border border-[#e5e6e4] space-y-1.5">
 <b>1. 📈 Query &amp; Keyword Performance</b>
