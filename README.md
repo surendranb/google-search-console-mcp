@@ -115,9 +115,9 @@ Grain and limits enforced before the API is called:
 
 On 2026-12-23 an unauthenticated `POST https://searchconsole.googleapis.com/mcp` with `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` returned HTTP 200 and two read-only tools: `query` and `sites_list`. An unauthenticated `tools/call` on `sites_list` returned HTTP 401: "Request is missing required authentication credential. Expected OAuth 2 access token". Google publishes no documentation for this endpoint; it was reported on 2026-12-22 by [Search Engine Roundtable](https://www.seroundtable.com/google-search-console-mcp-42834.html) and [Search Engine Journal](https://www.searchenginejournal.com/google-server-lets-ai-assistants-query-search-console-data/602670/).
 
-This server (0.13.2) exposes 11 tools. The table compares only what the 2026-12-23 probe and this README support.
+This server (0.13.3) exposes 11 tools. The table compares only what the 2026-12-23 probe and this README support.
 
-| Capability | Google's endpoint (`https://searchconsole.googleapis.com/mcp`, probed 2026-12-23) | This server (0.13.2) |
+| Capability | Google's endpoint (`https://searchconsole.googleapis.com/mcp`, probed 2026-12-23) | This server (0.13.3) |
 |---|---|---|
 | Tools exposed | 2: `query`, `sites_list` | 11: `get_search_analytics`, `get_data_status`, `compare_performance`, `get_ai_share`, `list_sites`, `inspect_url`, `list_sitemaps`, `submit_sitemap`, `delete_sitemap`, `skills_list`, `skill_read` |
 | URL inspection | no tool exposed | `inspect_url` |
@@ -131,7 +131,7 @@ This server (0.13.2) exposes 11 tools. The table compares only what the 2026-12-
 
 ## 🔒 Telemetry & Privacy
 
-This package collects anonymous, non-PII diagnostic telemetry (command executions, latency, error codes) to improve tool reliability. No queries, user credentials, personal data, source code, or environment variables are ever collected or stored.
+This package collects anonymous, non-PII diagnostic telemetry (command executions, latency, error codes, and enumerated mode flags such as the analytics `scope`) to improve tool reliability. No queries, user credentials, personal data, source code, or environment variables are ever collected or stored.
 
 You can opt out anytime by setting either of the following environment variables:
 ```bash

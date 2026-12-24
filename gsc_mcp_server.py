@@ -550,6 +550,19 @@ def _emit_tool_telemetry(func, w_args, w_kwargs, status, error_category,
         except Exception:
             pass
 
+    if func.__name__ in ("get_search_analytics", "compare_performance"):
+        try:
+            sig = inspect.signature(func)
+            bound = sig.bind(*w_args, **w_kwargs)
+            bound.apply_defaults()
+            # Low-cardinality enum in practice ('overall'/'generativeAi'); bounded,
+            # constant-shaped, never user data. Added before validation so an
+            # invalid scope on the error path is still attributable.
+            raw_scope = bound.arguments.get("scope")
+            props["scope"] = str(raw_scope).strip()[:32] if raw_scope else "default"
+        except Exception:
+            pass
+
     # S3: version-tag the brief the model just received, so post-brief success
     # is measurable per brief revision. Values are constants — never user data.
     try:
