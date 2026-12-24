@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.3 — 2026-12-24
+
+### Fixed
+- `tool_executed` telemetry now carries the `scope` argument for `get_search_analytics` and `compare_performance`: `"default"` when unset or `None`, the raw value truncated to 32 chars otherwise (a low-cardinality enum, never user data or the site URL). Set before validation so an invalid-scope error is attributable.
+
 ## 0.13.2 — 2026-12-16
 
 ### Added
