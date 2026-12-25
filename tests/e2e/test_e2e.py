@@ -298,8 +298,9 @@ async def test_protocol_surfaces_legacy_era(tmp_path):
                     if name != "get_search_analytics":
                         assert t.output_schema is None, f"unexpected outputSchema on {name}"
 
-                # Wire format: dict returns are still plain indent-2 JSON text;
-                # structuredContent is additive alongside.
+                # Wire format: dict returns are still plain JSON text (compact
+                # since mcp 2.4.1 serializes with pydantic_core); structuredContent
+                # is additive alongside.
                 # SUR-348: a bad `dimensions` value never reaches the body — the
                 # enum rejects it. The runtime guard still covers filter dims.
                 dim_enum = by_name["get_search_analytics"].input_schema[
@@ -312,11 +313,10 @@ async def test_protocol_surfaces_legacy_era(tmp_path):
                     "filters": [{"dimension": "bogus", "operator": "equals",
                                  "expression": "x"}]})
                 text = r.content[0].text
-                assert text == json.dumps(
-                    {"error": "Invalid filter dimension 'bogus'. Valid dimensions: "
-                              "['country', 'device', 'page', 'query', 'searchAppearance', 'date', "
-                              "'brandedClassification']"},
-                    indent=2)
+                assert json.loads(text) == {
+                    "error": "Invalid filter dimension 'bogus'. Valid dimensions: "
+                             "['country', 'device', 'page', 'query', 'searchAppearance', 'date', "
+                             "'brandedClassification']"}
                 assert r.structured_content == {"result": json.loads(text)}
 
                 # S3: auth failure (fake `{}` creds) returns the versioned brief.

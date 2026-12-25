@@ -93,6 +93,10 @@ claude mcp add google-search-console -- uvx google-search-console-mcp
 | `skill_read` | `skill_name` (string) | Loads expert SEO diagnostic playbooks dynamically from GitHub. | `Markdown` |
 | `skills_list` | *(none)* | Lists all available live GSC analytical skills. | `JSON` |
 
+### Skills over MCP (SEP-2640)
+
+Alongside the `skills_list` / `skill_read` tools, the server advertises the Skills-over-MCP extension (`io.modelcontextprotocol/skills` with `directoryRead: true`) and serves `skills/list`, `skills/get`, `resources/directory/read` and `skill://<name>/SKILL.md` from the same GitHub-first loader (local `skills/` fallback). Skill names are the directory names: `setup`, `brand-visibility`, `citation-opportunities`, `intent-efficiency`, `intent-segmentation`, `search-appearance-audit`, `performance-reporting`, `keyword-cannibalisation`, `gsc-argument-contract`. Legacy snake_case ids (`brand_visibility.md`) still work with `skills_list` / `skill_read`.
+
 ---
 
 For platform properties, pass the exact `siteUrl` returned by `list_sites`, including the `sc-creator-profile:` prefix, as `site_url`. Generative-AI data is available from 2026-05-18 and supports `web`, `webMultimodal`, and `discover` search types. See Google's [Search Analytics API reference](https://developers.google.com/webmaster-tools/v1/searchanalytics/query).
@@ -115,9 +119,9 @@ Grain and limits enforced before the API is called:
 
 On 2026-12-23 an unauthenticated `POST https://searchconsole.googleapis.com/mcp` with `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` returned HTTP 200 and two read-only tools: `query` and `sites_list`. An unauthenticated `tools/call` on `sites_list` returned HTTP 401: "Request is missing required authentication credential. Expected OAuth 2 access token". Google publishes no documentation for this endpoint; it was reported on 2026-12-22 by [Search Engine Roundtable](https://www.seroundtable.com/google-search-console-mcp-42834.html) and [Search Engine Journal](https://www.searchenginejournal.com/google-server-lets-ai-assistants-query-search-console-data/602670/).
 
-This server (0.13.4) exposes 11 tools. The table compares only what the 2026-12-23 probe and this README support.
+This server (0.14.0) exposes 11 tools. The table compares only what the 2026-12-23 probe and this README support.
 
-| Capability | Google's endpoint (`https://searchconsole.googleapis.com/mcp`, probed 2026-12-23) | This server (0.13.4) |
+| Capability | Google's endpoint (`https://searchconsole.googleapis.com/mcp`, probed 2026-12-23) | This server (0.14.0) |
 |---|---|---|
 | Tools exposed | 2: `query`, `sites_list` | 11: `get_search_analytics`, `get_data_status`, `compare_performance`, `get_ai_share`, `list_sites`, `inspect_url`, `list_sitemaps`, `submit_sitemap`, `delete_sitemap`, `skills_list`, `skill_read` |
 | URL inspection | no tool exposed | `inspect_url` |

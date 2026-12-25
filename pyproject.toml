@@ -4,10 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 name = "google-search-console-mcp"
-version = "0.13.4"
+version = "0.14.0"
 description = "The GSC 'Intel Engine' for the evolving search landscape. Authoritative visibility governance and AI overview citation analysis via Model Context Protocol."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "MIT"
 authors = [
     { name = "Surendran B", email = "reachsuren@gmail.com" }
@@ -17,16 +17,16 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 keywords = ["google-search-console", "gsc", "seo", "search-analytics", "mcp", "mcp-server", "model-context-protocol", "claude", "cursor", "ai-agents"]
 dependencies = [
     # MCP 2.0 (2026-07-28 spec). The standalone `fastmcp` package pins mcp<2.0
     # and cannot speak the new spec, so we depend on the official SDK directly.
-    "mcp>=2.0.0,<3",
+    "mcp[skills]>=2.4.1,<3",
     "google-api-python-client>=2.0.0",
     "google-auth>=2.0.0",
     "google-auth-oauthlib>=0.4.0",
@@ -49,6 +49,7 @@ gsc-mcp-server = "gsc_mcp_server:main"
 [tool.hatch.build.targets.wheel]
 only-include = [
     "gsc_mcp_server.py",
+    "skills_extension.py",
     "gsc_telemetry.py",
     "gsc_setup_flow.py",
     "gsc_dimensions.json",

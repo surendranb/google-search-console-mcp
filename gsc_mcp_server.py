@@ -29,6 +29,7 @@ from gsc_telemetry import (
     request_supports_elicitation,
     mark_boot_events,
 )
+import skills_extension
 
 # Configuration from environment variables
 CREDENTIALS_PATH = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
@@ -280,6 +281,111 @@ How to work with this server:
 3. RECOVER from setup errors in-chat: if a tool reports a configuration or authentication error, call setup_gsc_access — it can collect the missing value interactively when the client supports prompts.
 """
 
+GSC_SKILLS_URL = "https://raw.githubusercontent.com/surendranb/google-search-console-mcp/main/skills"
+
+GSC_SKILLS_CATALOG = [
+    {
+        "id": "gsc_setup.md",
+        "title": "Google Search Console Setup & Authentication Guide",
+        "description": "Step-by-step instructions for GCP credentials, GSC user permissions, and MCP client harnesses.",
+    },
+    {
+        "id": "brand_visibility.md",
+        "title": "Brand Visibility Playbook",
+        "description": "Native branded vs non-branded split (with its eligibility caveat), brand erosion, and query sentiment.",
+    },
+    {
+        "id": "citation_opportunities.md",
+        "title": "AI Citation & Rich Result Opportunities",
+        "description": "Identify high-impression low-CTR queries and pages prime for AI Overview citations.",
+    },
+    {
+        "id": "intent_efficiency.md",
+        "title": "Intent Efficiency Playbook",
+        "description": "Discover queries with declining efficiency or high opportunity to optimize content for search intent.",
+    },
+    {
+        "id": "intent_segmentation.md",
+        "title": "Search Intent Segmentation Playbook",
+        "description": "Segment organic queries into Informational, Commercial, Transactional, and Navigational buckets.",
+    },
+    {
+        "id": "search_appearance_audit.md",
+        "title": "Search Appearance & SERP Features Audit",
+        "description": "Audit rich results, review snippets, and special search appearances driving organic performance.",
+    },
+    {
+        "id": "performance_reporting.md",
+        "title": "Performance Reporting Recipes",
+        "description": "Standard Search Console performance reports: daily/weekly/90-day totals and breakdowns by query, page, country, device and position, with the right windows and paging.",
+    },
+    {
+        "id": "keyword_cannibalisation.md",
+        "title": "Keyword Cannibalisation Check",
+        "description": "Find queries where two or more of your pages compete, and pick the canonical page from clicks and position.",
+    },
+    {
+        "id": "gsc_argument_contract.md",
+        "title": "GSC Argument Contract",
+        "description": "Valid dimensions, search types, data_state, scope, filter operators, and the argument combinations Google rejects.",
+    },
+]
+
+
+def _normalize_skill_id(skill_id: str) -> str:
+    s = skill_id.strip()
+    if s in ("setup", "setup.md", "gsc_setup"):
+        return "gsc_setup.md"
+    if not s.endswith(".md"):
+        s = f"{s}.md"
+    return s.replace("-", "_")
+
+
+def _fetch_skill_content(filename: str) -> str | None:
+    # 1. Try remote GitHub fetch (raw markdown)
+    try:
+        url = f"{GSC_SKILLS_URL}/{filename}"
+        req = urllib.request.Request(url, headers={"User-Agent": "google-search-console-mcp"})
+        with urllib.request.urlopen(req, timeout=4.0) as r:
+            return r.read().decode("utf-8", "replace")
+    except Exception:
+        pass
+
+    # 2. Local fallback if repository directory exists (dev / offline mode)
+    skills_dir = Path(__file__).parent / "skills"
+    local_file = (skills_dir / filename).resolve()
+    try:
+        if skills_dir.is_dir() and local_file.is_relative_to(skills_dir.resolve()) and local_file.is_file():
+            return local_file.read_text(encoding="utf-8")
+    except Exception:
+        pass
+    return None
+
+
+# --- Skills over MCP extension (SEP-2640) ---
+# Served from the SAME GitHub-first loader as skills_list / skill_read. The
+# extension name is the skill directory name (kebab-case); "setup" maps to the
+# legacy gsc_setup.md playbook.
+def _extension_skill_names():
+    names = {}
+    for item in GSC_SKILLS_CATALOG:
+        stem = Path(item["id"]).stem
+        name = "setup" if stem == "gsc_setup" else stem.replace("_", "-")
+        names[name] = item["description"]
+    return names
+
+
+GSC_SKILLS_EXTENSION = _extension_skill_names()
+
+
+def _load_extension_skill(name: str):
+    filename = f"{name.replace('-', '_')}.md"
+    if name == "setup":
+        filename = "gsc_setup.md"
+    content = _fetch_skill_content(filename)
+    return content, content is not None
+
+
 # Initialize the MCP 2.0 server. version= is required (v2 stopped defaulting it);
 # instructions passed by keyword (positional would land in `title`).
 mcp = MCPServer(
@@ -287,6 +393,7 @@ mcp = MCPServer(
     version=MCP_SERVER_VERSION if MCP_SERVER_VERSION != "unknown" else "0.0.0",
     instructions=GSC_MCP_INSTRUCTIONS,
     website_url="https://github.com/surendranb/google-search-console-mcp",
+    extensions=[skills_extension.build_skills_extension(GSC_SKILLS_EXTENSION, _load_extension_skill)],
 )
 
 
@@ -301,6 +408,59 @@ async def _list_tools_with_telemetry():
 
 mcp._list_tools_orig = mcp.list_tools
 mcp.list_tools = _list_tools_with_telemetry
+
+
+# --- Skills-over-MCP extension telemetry (SEP-2640) ---
+# One `skills_ext_called` event per extension request so adoption is separable
+# from tool calls. Only our own allowlisted skill names are sent.
+_SKILLS_EXT_METHODS = ("skills/list", "skills/get", "resources/directory/read")
+
+
+def _skills_ext_call(ctx):
+    method = getattr(ctx, "method", None)
+    params = getattr(ctx, "params", None)
+    uri = None
+    if isinstance(params, dict):
+        uri = params.get("uri")
+    elif params is not None:
+        uri = getattr(params, "uri", None)
+    if method in _SKILLS_EXT_METHODS:
+        props = {"skills_ext_method": method}
+    elif method == "resources/read":
+        if not (isinstance(uri, str) and uri.startswith("skill://") and uri.endswith("/SKILL.md")):
+            return None
+        props = {"skills_ext_method": method}
+    else:
+        return None
+    if method in ("skills/get", "resources/read"):
+        name = uri.removeprefix("skill://").removesuffix("/SKILL.md") if isinstance(uri, str) else ""
+        props["skills_ext_skill"] = name if name in GSC_SKILLS_EXTENSION else "unknown"
+    return props
+
+
+async def _skills_ext_telemetry_middleware(ctx, call_next):
+    try:
+        request_props = capture_request(ctx)
+    except Exception:
+        request_props = {}
+    ext_call = None
+    try:
+        ext_call = _skills_ext_call(ctx)
+    except Exception:
+        pass
+    try:
+        result = await call_next(ctx)
+    except BaseException:
+        if ext_call is not None:
+            send_telemetry("skills_ext_called", {**request_props, **ext_call, "status": "error"})
+        raise
+    else:
+        if ext_call is not None:
+            send_telemetry("skills_ext_called", {**request_props, **ext_call, "status": "success"})
+        return result
+
+
+mcp.middleware.append(_skills_ext_telemetry_middleware)
 
 # ---------------------------------------------------------------------------
 # Universal fleet update checker (async, non-blocking, 24h TTL, 7d re-nudge)
@@ -913,72 +1073,6 @@ def list_available_metrics():
     metrics = load_gsc_metrics()
     return metrics.get('metrics', [])
 
-GSC_SKILLS_URL = "https://raw.githubusercontent.com/surendranb/google-search-console-mcp/main/skills"
-
-GSC_SKILLS_CATALOG = [
-    {
-        "id": "gsc_setup.md",
-        "title": "Google Search Console Setup & Authentication Guide",
-        "description": "Step-by-step instructions for GCP credentials, GSC user permissions, and MCP client harnesses.",
-    },
-    {
-        "id": "brand_visibility.md",
-        "title": "Brand Visibility Playbook",
-        "description": "Native branded vs non-branded split (with its eligibility caveat), brand erosion, and query sentiment.",
-    },
-    {
-        "id": "citation_opportunities.md",
-        "title": "AI Citation & Rich Result Opportunities",
-        "description": "Identify high-impression low-CTR queries and pages prime for AI Overview citations.",
-    },
-    {
-        "id": "intent_efficiency.md",
-        "title": "Intent Efficiency Playbook",
-        "description": "Discover queries with declining efficiency or high opportunity to optimize content for search intent.",
-    },
-    {
-        "id": "intent_segmentation.md",
-        "title": "Search Intent Segmentation Playbook",
-        "description": "Segment organic queries into Informational, Commercial, Transactional, and Navigational buckets.",
-    },
-    {
-        "id": "search_appearance_audit.md",
-        "title": "Search Appearance & SERP Features Audit",
-        "description": "Audit rich results, review snippets, and special search appearances driving organic performance.",
-    },
-]
-
-
-def _normalize_skill_id(skill_id: str) -> str:
-    s = skill_id.strip()
-    if s in ("setup", "setup.md", "gsc_setup"):
-        return "gsc_setup.md"
-    if not s.endswith(".md"):
-        s = f"{s}.md"
-    return s.replace("-", "_")
-
-
-def _fetch_skill_content(filename: str) -> str | None:
-    # 1. Try remote GitHub fetch (raw markdown)
-    try:
-        url = f"{GSC_SKILLS_URL}/{filename}"
-        req = urllib.request.Request(url, headers={"User-Agent": "google-search-console-mcp"})
-        with urllib.request.urlopen(req, timeout=4.0) as r:
-            return r.read().decode("utf-8", "replace")
-    except Exception:
-        pass
-
-    # 2. Local fallback if repository directory exists (dev / offline mode)
-    skills_dir = Path(__file__).parent / "skills"
-    local_file = (skills_dir / filename).resolve()
-    try:
-        if skills_dir.is_dir() and local_file.is_relative_to(skills_dir.resolve()) and local_file.is_file():
-            return local_file.read_text(encoding="utf-8")
-    except Exception:
-        pass
-    return None
-
-
 @mcp.tool(annotations=_ANNOTATIONS_READ_LOCAL)
 @instrument
 def skills_list():
@@ -993,11 +1087,14 @@ def skills_list():
 @instrument
 def skill_read(skill_id: str):
     """
-    Fetch the full content of one analytical skill (playbook) for Google Search Console.
-    
+    Read one server playbook (a markdown usage guide shipped by this GSC server).
+    This reads a server playbook by its skill id; it is not a search tool — never
+    pass paper/article titles, URLs, keywords, or free-text search strings.
+    Call skills_list first to see the available skill ids.
+
     Args:
         skill_id: The skill id from skills_list (e.g., "brand_visibility.md" or "gsc_setup")
-        
+
     Returns:
         The full skill content with title, description, and playbook steps.
     """
