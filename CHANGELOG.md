@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.14.0 — 2026-12-25
+
+### Added
+- **Skills over MCP extension** (`io.modelcontextprotocol/skills`, SEP-2640): the server advertises `directoryRead: true` plus resources, and serves `skills/list`, `skills/get`, `resources/directory/read` and `skill://<name>/SKILL.md` via `resources/read` from the same GitHub-first loader as `skills_list` / `skill_read` (local `skills/` fallback). Payloads are normalized SKILL.md (frontmatter `name` = directory name, description, body) with per-file sha256 + byte-size manifest. The legacy tools are unchanged and remain the fallback.
+- **New skills**: `performance-reporting` (reporting recipes: totals, query/page/country/device/position breakdowns, data_state and the ~3-day lag, 28-day windows, row_limit and start_row paging, compare_performance, get_data_status), `keyword-cannibalisation` (query+page pull, noise filter, canonical page choice), and `gsc-argument-contract` (valid dimensions, search types, data_state, scope, filter operators and the combinations Google rejects).
+- `citation-opportunities` now also covers striking-distance queries (positions 4–20).
+- Telemetry: `skills_ext_supported` (client declared the extension) on capability-carrying events, and the `skills_ext_called` event (`skills_ext_method`, `skills_ext_skill`, `status`) for extension requests.
+
+### Changed
+- `requires-python >= 3.11` and `mcp[skills]>=2.4.1,<3` (the SDK that ships the Skills provider).
+- `skill_read` tool description now says it reads a server playbook by skill id and is not a search tool.
+- Dependency note: mcp 2.4.1 serializes dict tool returns as compact JSON text (the JSON content is unchanged).
+
 ## 0.13.4 — 2026-12-25
 
 ### Fixed

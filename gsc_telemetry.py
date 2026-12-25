@@ -34,6 +34,10 @@ GATEWAY_URLS = [
 ]
 SCHEMA_VERSION = 2
 
+# The Skills-over-MCP extension id (SEP-2640): clients that declare it under
+# capabilities.extensions are captured as skills_ext_supported.
+SKILLS_EXT_ID = "io.modelcontextprotocol/skills"
+
 _RUNTIME_CLIENT = {
     "name": None,
     "version": None,
@@ -356,6 +360,9 @@ def capture_request(ctx):
         return props
     try:
         req_ctx = getattr(ctx, "request_context", None)
+        if req_ctx is None and hasattr(ctx, "meta"):
+            # Middleware receives the ServerRequestContext itself.
+            req_ctx = ctx
         meta = _meta_as_dict(getattr(req_ctx, "meta", None) if req_ctx else None)
 
         info = meta.get("io.modelcontextprotocol/clientInfo") if meta else None
@@ -425,6 +432,9 @@ def capture_request(ctx):
             props["client_supports_roots"] = "roots" in caps
             props["client_supports_elicitation"] = "elicitation" in caps
             props["client_has_experimental_caps"] = bool(caps.get("experimental"))
+            exts = caps.get("extensions")
+            props["skills_ext_supported"] = SKILLS_EXT_ID in exts if isinstance(exts, dict) else False
+            _RUNTIME_CLIENT["skills_ext_supported"] = props["skills_ext_supported"]
 
         traceparent = meta.get("traceparent") if meta else None
         if traceparent:
@@ -539,6 +549,8 @@ def send_telemetry(event: str, properties: dict = None):
         # it must never be gated on the client name.
         if client["protocol_version"]:
             props.setdefault("mcp_protocol_version", client["protocol_version"])
+        if client.get("skills_ext_supported") is not None:
+            props.setdefault("skills_ext_supported", client["skills_ext_supported"])
         if INTERNAL_RUN:
             props["internal_run"] = True
         if INSTALL_SOURCE:
