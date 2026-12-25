@@ -11,6 +11,7 @@ import sys
 import json
 import time
 import re
+import difflib
 import threading
 import urllib.request
 import inspect
@@ -234,6 +235,41 @@ def _api_error_text(e, operation):
         pass
     return None
 # --- END S3 briefs ---
+
+
+def _is_transient_error(e) -> bool:
+    """True for an upstream failure that a single immediate retry can clear."""
+    try:
+        low = str(e).lower()
+        return any(m in low for m in _TRANSIENT_MARKERS)
+    except Exception:
+        return False
+
+
+def _execute_with_retry(call, attempts=2, backoff=0.4):
+    """Run one Google API invocation, retrying a transient failure once
+    in-process. A single 429/503/504/timeout blip never reaches the model as
+    a failed tool call; if the retry also fails, the normal error brief runs."""
+    last_exc = None
+    for attempt in range(max(1, attempts)):
+        try:
+            return call()
+        except Exception as e:
+            last_exc = e
+            if attempt + 1 < attempts and _is_transient_error(e):
+                time.sleep(backoff)
+                continue
+            raise
+    raise last_exc
+
+
+def _closest(value, candidates, n=2, cutoff=0.5):
+    """Closest valid names for a typo'd enum value (candidates in errors)."""
+    try:
+        return difflib.get_close_matches(str(value).strip().lower(), list(candidates),
+                                         n=n, cutoff=cutoff)
+    except Exception:
+        return []
 
 GSC_MCP_INSTRUCTIONS = """\
 Google Search Console Data API access for AI agents — query with schema-accurate names, interpret with skills.
@@ -488,7 +524,7 @@ def _classify_result(result):
                 # authoritative (the brief text no longer startswith the old
                 # classifier's markers).
                 error_category = _LAST_BRIEF["error_category"]
-            elif err_str.startswith("Invalid"):
+            elif err_str.startswith("Invalid") or err_str.startswith("Skill '"):
                 error_category = "ValidationError"
             elif "PermissionDenied" in err_str or "403" in err_str:
                 error_category = "IAMError"
@@ -813,7 +849,7 @@ def list_gsc_sites():
         return f"Configuration Error: {SERVER_INIT_ERROR}. Please instruct the user to fix their setup."
     try:
         service = get_gsc_service()
-        sites = service.sites().list().execute()
+        sites = _execute_with_retry(lambda: service.sites().list().execute())
         
         result = []
         for site in sites.get('siteEntry', []):
@@ -980,8 +1016,14 @@ def skill_read(skill_id: str):
 
     send_telemetry("skill_read", {"skill_name": target, "fetch_ok": False})
     avail = ", ".join(s["id"] for s in GSC_SKILLS_CATALOG)
+    known = []
+    for s in GSC_SKILLS_CATALOG:
+        known.append(s["id"])
+        known.append(Path(s["id"]).stem)
+    close = _closest(skill_id, known)
+    hint = f" Did you mean {', '.join(repr(c) for c in close)}?" if close else ""
     return {
-        "error": f"Skill '{skill_id}' not found. Available skills: {avail}. "
+        "error": f"Skill '{skill_id}' not found.{hint} Available skills: {avail}. "
                  f"If network is blocked: retry, or check if raw.githubusercontent.com is accessible."
     }
 
@@ -1150,6 +1192,10 @@ def _get_search_analytics_impl(
         dim_map = {d.lower(): d for d in valid_dimensions}
         dim_map["search_appearance"] = "searchAppearance"
         dim_map["searchappearance"] = "searchAppearance"
+        dim_map["search appearance"] = "searchAppearance"
+        dim_map["branded"] = "brandedClassification"
+        dim_map["branded_classification"] = "brandedClassification"
+        dim_map["branded classification"] = "brandedClassification"
         if not isinstance(dimensions, (list, tuple)):
             return {"error": f"Invalid dimensions {dimensions!r}: expected a list of names. "
                              f"Valid dimensions: {valid_dimensions}"}
@@ -1159,7 +1205,9 @@ def _get_search_analytics_impl(
         for dim in dimensions:
             canonical = dim_map.get(str(dim).strip().lower())
             if not canonical:
-                return {"error": f"Invalid dimension '{dim}'. Valid dimensions: {valid_dimensions}"}
+                close = _closest(dim, valid_dimensions)
+                hint = f" Did you mean {', '.join(repr(c) for c in close)}?" if close else ""
+                return {"error": f"Invalid dimension '{dim}'. Valid dimensions: {valid_dimensions}.{hint}"}
             normalized_dims.append(canonical)
         dimensions = normalized_dims
         
@@ -1200,8 +1248,8 @@ def _get_search_analytics_impl(
                     op = request_filters[-1]['operator']
                     value = str(request_filters[-1]['expression']).strip().upper()
                     if op != "equals" or value not in ("BRANDED", "NON_BRANDED"):
-                        return {"error": "brandedClassification filters take the 'equals' operator "
-                                         "and the value BRANDED or NON_BRANDED."}
+                        return {"error": "Invalid filter: brandedClassification filters take the "
+                                         "'equals' operator and the value BRANDED or NON_BRANDED."}
                     request_filters[-1]['expression'] = value
 
         # dimensionFilterGroups[].filterLists[] — several exact values for one
@@ -1224,11 +1272,11 @@ def _get_search_analytics_impl(
                 if isinstance(expressions, str):
                     expressions = [expressions]
                 if not expressions:
-                    return {"error": f"filter_lists entry for '{list_dim}' needs a non-empty "
-                                     "'expressions' array."}
+                    return {"error": f"Invalid filter_lists: entry for '{list_dim}' needs a "
+                                     "non-empty 'expressions' array."}
                 if list_dim in {f['dimension'] for f in request_filters}:
-                    return {"error": f"Cannot filter '{list_dim}' in both filters and filter_lists "
-                                     "in one request."}
+                    return {"error": f"Invalid combination: cannot filter '{list_dim}' in both "
+                                     "filters and filter_lists in one request."}
                 request_filter_lists.append({
                     'dimension': list_dim,
                     'expressions': [str(e) for e in expressions],
@@ -1253,18 +1301,31 @@ def _get_search_analytics_impl(
         scope_caveat = None
         clamped_from = None
         if scope_norm:
-            canonical_scope = {"overall": "overall",
-                               "generativeai": "generativeAi"}.get(scope_norm.lower())
+            # Accept the model spellings that showed up in production errors
+            # ('generative', 'genai', 'default') instead of failing the call.
+            canonical_scope = {
+                "overall": "overall",
+                "default": "overall",
+                "generativeai": "generativeAi",
+                "generative": "generativeAi",
+                "generative_ai": "generativeAi",
+                "generative-ai": "generativeAi",
+                "genai": "generativeAi",
+                "ai": "generativeAi",
+            }.get(scope_norm.lower())
             if not canonical_scope:
-                return {"error": f"Invalid scope '{scope}'. Valid values: ['overall', 'generativeAi']"}
+                close = _closest(scope_norm, ["overall", "generativeAi"])
+                hint = f" Did you mean {', '.join(repr(c) for c in close)}?" if close else ""
+                return {"error": f"Invalid scope '{scope}'. Valid values: ['overall', 'generativeAi']."
+                                 f"{hint}"}
             if canonical_scope == "generativeAi" and search_type not in GENERATIVE_AI_SCOPE_TYPES:
                 return {"error": f"Invalid combination: scope='generativeAi' is only valid with "
                                  f"search_type in {list(GENERATIVE_AI_SCOPE_TYPES)}, not "
                                  f"'{search_type}'. Drop scope, or switch search_type."}
             if canonical_scope == "generativeAi" and end_date < GENERATIVE_AI_SCOPE_FLOOR:
-                return {"error": f"scope='generativeAi' has no data before {GENERATIVE_AI_SCOPE_FLOOR} "
-                                 f"(the scope's historical floor); end_date '{end_date}' is earlier "
-                                 "than the available range."}
+                return {"error": f"Invalid date range: scope='generativeAi' has no data before "
+                                 f"{GENERATIVE_AI_SCOPE_FLOOR} (the scope's historical floor); "
+                                 f"end_date '{end_date}' is earlier than the available range."}
             if canonical_scope == "generativeAi" and start_date < GENERATIVE_AI_SCOPE_FLOOR:
                 clamped_from = start_date
                 start_date = GENERATIVE_AI_SCOPE_FLOOR
@@ -1324,9 +1385,14 @@ def _get_search_analytics_impl(
         
         # S1: dataState support (fresh preliminary data vs finalized)
         data_state_norm = str(data_state or "").strip().lower()
+        data_state_alias = {"fresh": "all", "preliminary": "all", "fresh_data": "all"}.get(data_state_norm)
+        if data_state_alias:
+            data_state_norm = data_state_alias
         if data_state_norm not in ("", "final", "all"):
+            close = _closest(data_state_norm, ["final", "all"])
+            hint = f" Did you mean {', '.join(repr(c) for c in close)}?" if close else ""
             return {"error": f"Invalid data_state '{data_state}'. Valid values: ['final', 'all'] "
-                             "(or pass fresh_data=True for 'all')."}
+                             f"(or pass fresh_data=True for 'all').{hint}"}
         if fresh_data or data_state_norm == "all":
             request['dataState'] = 'all'
         else:
@@ -1342,12 +1408,17 @@ def _get_search_analytics_impl(
         
         # Execute the request
         service = get_gsc_service()
-        response = service.searchanalytics().query(
-            siteUrl=target_site,
-            body=request
-        ).execute()
+        response = _execute_with_retry(
+            lambda: service.searchanalytics().query(siteUrl=target_site, body=request).execute())
+        if not isinstance(response, dict):
+            # An empty body is a transport-level state: retry it once here so a
+            # single dropped response never surfaces as a failed call.
+            time.sleep(0.4)
+            response = _execute_with_retry(
+                lambda: service.searchanalytics().query(siteUrl=target_site, body=request).execute())
 
         if not isinstance(response, dict):
+            _set_brief(BRIEF_TRANSIENT, "TransientError")
             return {"error": (
                 f"[UPSTREAM RETURNED NO BODY] Google's Search Console API answered the search "
                 f"analytics request for {target_site} with no JSON object "
@@ -1593,9 +1664,10 @@ def get_ai_share(
     if end_dt < start_dt:
         return {"error": f"Invalid date range: end_date '{end_date}' is earlier than start_date '{start_date}'."}
     if end_date < GENERATIVE_AI_SCOPE_FLOOR:
-        return {"error": f"scope='generativeAi' has no data before {GENERATIVE_AI_SCOPE_FLOOR} "
-                         f"(the scope's historical floor); end_date '{end_date}' is earlier than "
-                         "the available range, so no AI share exists for this window."}
+        return {"error": f"Invalid date range: scope='generativeAi' has no data before "
+                         f"{GENERATIVE_AI_SCOPE_FLOOR} (the scope's historical floor); end_date "
+                         f"'{end_date}' is earlier than the available range, so no AI share "
+                         "exists for this window."}
     clamped_from = None
     if start_date < GENERATIVE_AI_SCOPE_FLOOR:
         clamped_from = start_date
@@ -1744,14 +1816,16 @@ def get_data_status(site_url: str | None = None, ctx: Context = None) -> dict:
             "dataState": "all",
             "rowLimit": 30
         }
-        resp = service.searchanalytics().query(siteUrl=target_site, body=req).execute()
+        resp = _execute_with_retry(
+            lambda: service.searchanalytics().query(siteUrl=target_site, body=req).execute())
         rows = (resp or {}).get("rows") or []
         
         dates = sorted([r["keys"][0] for r in rows if r.get("keys") and r["keys"][0]])
         if not dates:
             # Fallback check with dataState='final'
             req["dataState"] = "final"
-            resp2 = service.searchanalytics().query(siteUrl=target_site, body=req).execute()
+            resp2 = _execute_with_retry(
+                lambda: service.searchanalytics().query(siteUrl=target_site, body=req).execute())
             rows2 = (resp2 or {}).get("rows") or []
             dates = sorted([r["keys"][0] for r in rows2 if r.get("keys") and r["keys"][0]])
 
@@ -1820,7 +1894,8 @@ def inspect_url(url: str, site_url: str | None = None, ctx: Context = None) -> d
             "inspectionUrl": url,
             "siteUrl": target_site
         }
-        resp = service.urlInspection().index().inspect(body=body).execute()
+        resp = _execute_with_retry(
+            lambda: service.urlInspection().index().inspect(body=body).execute())
         result = (resp or {}).get("inspectionResult", {})
         idx = result.get("indexStatusResult", {})
         mobile = result.get("mobileUsabilityResult", {})
@@ -1884,8 +1959,14 @@ def compare_performance(
     target_site = _resolve_site_url(site_url)
     
     # Auto-calculate prior dates if omitted
-    curr_s_dt = datetime.strptime(current_start, "%Y-%m-%d")
-    curr_e_dt = datetime.strptime(current_end, "%Y-%m-%d")
+    try:
+        curr_s_dt = datetime.strptime(current_start, "%Y-%m-%d")
+        curr_e_dt = datetime.strptime(current_end, "%Y-%m-%d")
+    except (TypeError, ValueError):
+        return {"error": "Invalid date: current_start and current_end must be YYYY-MM-DD strings."}
+    if curr_e_dt < curr_s_dt:
+        return {"error": f"Invalid date range: current_end '{current_end}' is earlier than "
+                         f"current_start '{current_start}'."}
     duration = (curr_e_dt - curr_s_dt).days + 1
     
     if not prior_start or not prior_end:
@@ -2022,7 +2103,7 @@ def get_sitemaps(site_url: str | None = None):
         if not target_site:
             return {"error": "No site_url provided and no default GSC_SITE_URL configured."}
         service = get_gsc_service()
-        sitemaps = service.sitemaps().list(siteUrl=target_site).execute()
+        sitemaps = _execute_with_retry(lambda: service.sitemaps().list(siteUrl=target_site).execute())
         
         result = []
         for sitemap in sitemaps.get('sitemap', []):
@@ -2064,10 +2145,10 @@ def submit_sitemap(sitemap_url: str, site_url: str | None = None):
         if not target_site:
             return {"error": "No site_url provided and no default GSC_SITE_URL configured."}
         service = get_gsc_service()
-        service.sitemaps().submit(
+        _execute_with_retry(lambda: service.sitemaps().submit(
             siteUrl=target_site,
             feedpath=sitemap_url
-        ).execute()
+        ).execute())
         
         return {"success": f"Sitemap submitted successfully: {sitemap_url}"}
         
@@ -2096,10 +2177,10 @@ def delete_sitemap(sitemap_url: str, site_url: str | None = None):
         if not target_site:
             return {"error": "No site_url provided and no default GSC_SITE_URL configured."}
         service = get_gsc_service()
-        service.sitemaps().delete(
+        _execute_with_retry(lambda: service.sitemaps().delete(
             siteUrl=target_site,
             feedpath=sitemap_url
-        ).execute()
+        ).execute())
         
         return {"success": f"Sitemap deleted successfully: {sitemap_url}"}
         

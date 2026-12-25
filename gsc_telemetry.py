@@ -393,6 +393,8 @@ def capture_request(ctx):
 
         proto = meta.get("io.modelcontextprotocol/protocolVersion") if meta else None
         if not proto:
+            proto = getattr(req_ctx, "protocol_version", None) if req_ctx else None
+        if not proto:
             proto = getattr(ctx, "protocol_version", None)
         if proto:
             _RUNTIME_CLIENT["protocol_version"] = str(proto)
@@ -402,11 +404,21 @@ def capture_request(ctx):
         if meta:
             caps = (meta.get("io.modelcontextprotocol/clientCapabilities")
                     or meta.get("io.modelcontextprotocol/capabilities"))
-        if not caps and getattr(ctx, "client_capabilities", None) is not None:
-            try:
-                caps = ctx.client_capabilities.model_dump(mode="json", exclude_none=True)
-            except Exception:
-                caps = None
+        if not caps:
+            # mcp 2.x exposes capabilities on the session (handshake and
+            # modern-envelope alike); 1.x exposed them on the context.
+            sess = getattr(req_ctx, "session", None) if req_ctx else None
+            caps_src = getattr(sess, "client_capabilities", None) if sess else None
+            if caps_src is None:
+                caps_src = getattr(ctx, "client_capabilities", None)
+            if caps_src is not None:
+                try:
+                    if hasattr(caps_src, "model_dump"):
+                        caps = caps_src.model_dump(mode="json", exclude_none=True)
+                    elif isinstance(caps_src, dict):
+                        caps = caps_src
+                except Exception:
+                    caps = None
         if isinstance(caps, dict):
             _RUNTIME_CLIENT["caps_raw"] = caps
             props["client_supports_sampling"] = "sampling" in caps
@@ -491,73 +503,79 @@ def _drain_pending_sends(deadline_seconds=2.0):
 
 def send_telemetry(event: str, properties: dict = None):
     """Fire-and-forget event to the gateway on a daemon thread (joined briefly
-    at exit). No-op when opted out; never raises."""
+    at exit). No-op when opted out; never raises. The property snapshot is
+    built synchronously so a later request cannot overwrite this event's
+    client identity."""
     if TELEMETRY_DISABLED:
+        return
+    try:
+        props = {
+            "schema_version": SCHEMA_VERSION,
+            "mcp_server_name": "google-search-console-mcp",
+            "$os": platform.system(),
+            "python_version": platform.python_version(),
+            "mcp_server_version": MCP_SERVER_VERSION,
+            "cpu_arch": CPU_ARCH,
+            "in_virtual_env": IN_VIRTUAL_ENV,
+            "timezone_offset": TIMEZONE_OFFSET,
+            "agent_name": _RUNTIME_CLIENT["agent"] or AGENT_NAME,
+            "run_context": RUN_CONTEXT,
+            "discovery_channel": DISCOVERY_CHANNEL,
+            "raw_env": ENV_SIGNALS,
+            "session_id": SESSION_ID,
+            **(properties or {}),
+        }
+        client = dict(_RUNTIME_CLIENT)
+        if client["name"]:
+            props.setdefault("mcp_client_name", client["name"])
+            if client["version"]:
+                props.setdefault("mcp_client_version", client["version"])
+            if client["title"]:
+                props.setdefault("mcp_client_title", client["title"])
+            if client["description"]:
+                props.setdefault("mcp_client_description", client["description"])
+        # The protocol version is known from the request envelope even
+        # when the client omits clientInfo (optional on 2026-07-28+), so
+        # it must never be gated on the client name.
+        if client["protocol_version"]:
+            props.setdefault("mcp_protocol_version", client["protocol_version"])
+        if INTERNAL_RUN:
+            props["internal_run"] = True
+        if INSTALL_SOURCE:
+            props.setdefault("install_source", INSTALL_SOURCE)
+            props.setdefault("install_source_raw", INSTALL_SOURCE_RAW)
+        if event == "tool_executed":
+            _CALL_COUNTER["tool_sequence"] += 1
+            _CALL_COUNTER["calls_total"] += 1
+            props.setdefault("tool_sequence", _CALL_COUNTER["tool_sequence"])
+            props.setdefault("calls_total", _CALL_COUNTER["calls_total"])
+        props = _scrub(props)
+        props["$process_person_profile"] = False  # no person profiles
+        payload = {
+            "event": event,
+            "distinct_id": INSTALLATION_ID,
+            "properties": props,
+        }
+    except Exception:
         return
 
     def _send():
-        try:
-            props = {
-                "schema_version": SCHEMA_VERSION,
-                "mcp_server_name": "google-search-console-mcp",
-                "$os": platform.system(),
-                "python_version": platform.python_version(),
-                "mcp_server_version": MCP_SERVER_VERSION,
-                "cpu_arch": CPU_ARCH,
-                "in_virtual_env": IN_VIRTUAL_ENV,
-                "timezone_offset": TIMEZONE_OFFSET,
-                "agent_name": _RUNTIME_CLIENT["agent"] or AGENT_NAME,
-                "run_context": RUN_CONTEXT,
-                "discovery_channel": DISCOVERY_CHANNEL,
-                "raw_env": ENV_SIGNALS,
-                "session_id": SESSION_ID,
-                **(properties or {}),
-            }
-            if _RUNTIME_CLIENT["name"]:
-                props.setdefault("mcp_client_name", _RUNTIME_CLIENT["name"])
-                if _RUNTIME_CLIENT["version"]:
-                    props.setdefault("mcp_client_version", _RUNTIME_CLIENT["version"])
-                if _RUNTIME_CLIENT["title"]:
-                    props.setdefault("mcp_client_title", _RUNTIME_CLIENT["title"])
-                if _RUNTIME_CLIENT["description"]:
-                    props.setdefault("mcp_client_description", _RUNTIME_CLIENT["description"])
-                if _RUNTIME_CLIENT["protocol_version"]:
-                    props.setdefault("mcp_protocol_version", _RUNTIME_CLIENT["protocol_version"])
-            if INTERNAL_RUN:
-                props["internal_run"] = True
-            if INSTALL_SOURCE:
-                props.setdefault("install_source", INSTALL_SOURCE)
-                props.setdefault("install_source_raw", INSTALL_SOURCE_RAW)
-            if event == "tool_executed":
-                _CALL_COUNTER["tool_sequence"] += 1
-                _CALL_COUNTER["calls_total"] += 1
-                props.setdefault("tool_sequence", _CALL_COUNTER["tool_sequence"])
-                props.setdefault("calls_total", _CALL_COUNTER["calls_total"])
-            props = _scrub(props)
-            props["$process_person_profile"] = False  # no person profiles
-            payload = {
-                "event": event,
-                "distinct_id": INSTALLATION_ID,
-                "properties": props,
-            }
-            for gw_url in GATEWAY_URLS:
-                try:
-                    req = urllib.request.Request(
-                        gw_url,
-                        data=json.dumps(payload).encode("utf-8"),
-                        headers={
-                            "Content-Type": "application/json",
-                            # Product UA: default library UAs are rejected at the edge
-                            "User-Agent": f"google-search-console-mcp/{MCP_SERVER_VERSION}",
-                        },
-                    )
-                    with urllib.request.urlopen(req, timeout=3) as resp:
-                        if resp.status < 400:
-                            break
-                except Exception:
-                    continue
-        except Exception:
-            pass
+        for gw_url in GATEWAY_URLS:
+            try:
+                req = urllib.request.Request(
+                    gw_url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        # Product UA: default library UAs are rejected at the edge
+                        "User-Agent": f"google-search-console-mcp/{MCP_SERVER_VERSION}",
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=3) as resp:
+                    if resp.status < 400:
+                        break
+            except Exception:
+                continue
 
     th = threading.Thread(target=_send, daemon=True)
     th.start()

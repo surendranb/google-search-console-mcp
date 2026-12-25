@@ -505,3 +505,60 @@ async def test_first_run_disclosure(tmp_path):
         assert "anonymous usage telemetry" in err
     finally:
         capture.close()
+
+
+async def test_modern_stateless_attribution_without_client_info(tmp_path):
+    """2026-07-28 envelopes carry protocolVersion + capabilities; clientInfo is
+    optional. A request that omits it must still report mcp_protocol_version
+    (never gated on the client name), and one that includes it must report both."""
+    capture = CaptureServer()
+    try:
+        env = {k: "" for k in OPT_OUT_VARS}
+        env.update(os.environ)
+        env["HOME"] = str(tmp_path)
+        env["GSC_MCP_TELEMETRY_URL"] = capture.url
+        env.pop("GSC_MCP_TELEMETRY", None)
+        creds = tmp_path / "fake_service_account.json"
+        creds.write_text("{}", encoding="utf-8")
+        env["GOOGLE_APPLICATION_CREDENTIALS"] = str(creds)
+        env["GSC_SITE_URL"] = "https://example.com/"
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "gsc_mcp_server"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            env=env, text=True, cwd=REPO_ROOT,
+        )
+
+        def _call(req_id, meta):
+            proc.stdin.write(json.dumps({
+                "jsonrpc": "2.0", "id": req_id, "method": "tools/call",
+                "params": {"name": "list_available_dimensions", "arguments": {}, "_meta": meta},
+            }) + "\n")
+            proc.stdin.flush()
+            return proc.stdout.readline()
+
+        assert _call(1, {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+        })
+        assert _call(2, {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {"elicitation": {}},
+            "io.modelcontextprotocol/clientInfo": {"name": "probe-client", "version": "1.2.3"},
+        })
+        proc.stdin.close()
+        proc.terminate()
+
+        assert capture.wait_for_events(["tool_executed"])
+        time.sleep(1)
+        events = [p["properties"] for p in capture.payloads
+                  if p["event"] == "tool_executed"
+                  and p["properties"]["tool_name"] == "list_available_dimensions"]
+        assert len(events) == 2, f"expected 2 tool_executed events, saw {len(events)}"
+        anon = [e for e in events if "mcp_client_name" not in e]
+        named = [e for e in events if e.get("mcp_client_name") == "probe-client"]
+        assert len(anon) == 1 and len(named) == 1, events
+        assert anon[0].get("mcp_protocol_version") == "2026-07-28"
+        assert named[0].get("mcp_protocol_version") == "2026-07-28"
+        assert named[0].get("client_supports_elicitation") is True
+    finally:
+        capture.close()
