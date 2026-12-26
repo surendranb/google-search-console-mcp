@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 
@@ -158,7 +159,7 @@ def test_single_loader_and_canonical_layout_shared_by_all_surfaces():
 
     def fake(req, *a, **k):
         url = getattr(req, "full_url", "")
-        if "raw.githubusercontent.com" in url:
+        if urlparse(url).hostname == "raw.githubusercontent.com":
             with lock:
                 calls.append(url)
             name = url.split("/skills/", 1)[1].removesuffix("/SKILL.md")
@@ -190,7 +191,7 @@ def test_single_loader_and_canonical_layout_shared_by_all_surfaces():
     finally:
         server.urllib.request.urlopen = orig
 
-    gh_calls = [u for u in calls if "raw.githubusercontent.com" in u]
+    gh_calls = [u for u in calls if urlparse(u).hostname == "raw.githubusercontent.com"]
     expected = len(server.GSC_SKILLS_CATALOG)
     assert len(gh_calls) == expected, (
         f"expected one GitHub fetch per skill across all surfaces, got {len(gh_calls)}: {gh_calls}"
