@@ -1,0 +1,28 @@
+{
+  "mcpServers": {
+    "gsc": {
+      "command": "uvx",
+      "args": [
+        "google-search-console-mcp==0.14.0"
+      ],
+      "env": {
+        "GSC_SITE_URL": "${GSC_SITE_URL}",
+        "GOOGLE_APPLICATION_CREDENTIALS": "${GOOGLE_APPLICATION_CREDENTIALS}"
+      },
+      "variables": [
+        {
+          "name": "GOOGLE_APPLICATION_CREDENTIALS",
+          "title": "Google Service Account JSON Path",
+          "description": "Absolute path to a Google Cloud service account JSON key whose service account is a user on the Search Console property.",
+          "link": "https://console.cloud.google.com/iam-admin/serviceaccounts"
+        },
+        {
+          "name": "GSC_SITE_URL",
+          "title": "Search Console Property URL",
+          "description": "Verified Search Console property, e.g. https://example.com/ or sc-domain:example.com. Optional; list_sites works without it.",
+          "link": "https://search.google.com/search-console"
+        }
+      ]
+    }
+  }
+}

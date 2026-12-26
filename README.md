@@ -75,6 +75,12 @@ claude mcp add google-search-console -- uvx google-search-console-mcp
 }
 ```
 
+### E. Google Antigravity (Plugin)
+```bash
+agy plugin install https://github.com/surendranb/google-search-console-mcp
+```
+The bundle's `mcp_config.json` launches `uvx google-search-console-mcp==0.14.0` and declares `GOOGLE_APPLICATION_CREDENTIALS` (path to your service account JSON key) and `GSC_SITE_URL` (verified property, e.g. `https://example.com/` or `sc-domain:example.com`) as plugin variables to fill in when enabling the plugin.
+
 ---
 
 ## 🛠️ Tools & Capabilities
