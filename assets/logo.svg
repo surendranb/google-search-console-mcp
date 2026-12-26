@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="128" height="128" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background Circle -->
+  <circle cx="60" cy="60" r="55" fill="#4285F4"/>
+
+  <!-- Search Icon -->
+  <g transform="translate(30, 30) scale(0.5)">
+    <path d="M100 100 L70 70" stroke="white" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="50" cy="50" r="30" fill="none" stroke="white" stroke-width="8"/>
+  </g>
+
+  <!-- MCP Text -->
+  <text x="60" y="95" font-family="Arial" font-size="16" fill="white" text-anchor="middle">MCP</text>
+</svg>

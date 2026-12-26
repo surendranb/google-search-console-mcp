@@ -1,0 +1,29 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "google-search-console",
+  "displayName": "Google Search Console",
+  "version": "0.14.0",
+  "description": "Query Google Search Console search performance, keyword rankings, URL index status, sitemaps, and AI Overview citations from your AI agents.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Show my top queries and pages from Google Search Console for the last 28 days",
+    "Find pages ranking on positions 11-20 that I can push to page one",
+    "Inspect a URL for indexing issues and list my submitted sitemaps"
+  ],
+  "author": {
+    "name": "Surendran B",
+    "url": "https://github.com/surendranb"
+  },
+  "homepage": "https://gsc.builditwithai.xyz",
+  "repository": "https://github.com/surendranb/google-search-console-mcp",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "google-search-console",
+    "seo",
+    "search-performance",
+    "keyword-rankings",
+    "url-inspection",
+    "sitemaps"
+  ]
+}

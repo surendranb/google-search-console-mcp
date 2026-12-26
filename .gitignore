@@ -76,6 +76,8 @@ venv.bak/
 !.devin-plugin/plugin.json
 !.claude-plugin/plugin.json
 !.claude-plugin/marketplace.json
+!.antigravity-plugin/plugin.json
+!mcp_config.json
 !marketplace/cline/entry.json
 *.xlsx
 *.xls
