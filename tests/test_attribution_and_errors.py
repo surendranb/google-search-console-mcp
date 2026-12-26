@@ -194,7 +194,7 @@ class ValidationAndRetryTests(unittest.TestCase):
     def test_skill_read_not_found_suggests_a_candidate(self):
         res = gsc.skill_read("brand_visiblity")
         self.assertIn("not found", res["error"])
-        self.assertIn("brand_visibility.md", res["error"])
+        self.assertIn("brand-visibility", res["error"])
         _, category, _ = gsc._classify_result(res)
         self.assertEqual(category, "ValidationError")
 

@@ -50,6 +50,8 @@ gsc-mcp-server = "gsc_mcp_server:main"
 only-include = [
     "gsc_mcp_server.py",
     "skills_extension.py",
+    "skills_catalog.py",
+    "skills",
     "gsc_telemetry.py",
     "gsc_setup_flow.py",
     "gsc_dimensions.json",
