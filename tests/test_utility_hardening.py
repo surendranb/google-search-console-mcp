@@ -287,26 +287,26 @@ class TestGSCUtilityHardening(unittest.TestCase):
 
     def test_dynamic_github_skills_and_setup(self):
         """Dynamic GitHub skills loader lists and reads setup and analytical playbooks."""
-        # 1. skills_list includes gsc_setup.md
+        # 1. skills_list uses the one canonical skills/<name>/SKILL.md layout
         listing = gsc.skills_list()
         skill_ids = [s["id"] for s in listing["skills"]]
-        self.assertIn("gsc_setup.md", skill_ids)
-        self.assertIn("brand_visibility.md", skill_ids)
+        self.assertIn("setup", skill_ids)
+        self.assertIn("brand-visibility", skill_ids)
         self.assertEqual(listing.get("source"), "github")
 
-        # 2. skill_read resolves gsc_setup directly and via alias 'setup'
+        # 2. skill_read resolves setup directly and via its legacy alias
         res_setup = gsc.skill_read("gsc_setup")
-        self.assertEqual(res_setup["id"], "gsc_setup.md")
+        self.assertEqual(res_setup["id"], "setup")
         self.assertIn("Google Search Console Setup & Authentication Guide", res_setup["title"])
         self.assertIn("GOOGLE_APPLICATION_CREDENTIALS", res_setup["content"])
 
         res_alias = gsc.skill_read("setup")
-        self.assertEqual(res_alias["id"], "gsc_setup.md")
+        self.assertEqual(res_alias["id"], "setup")
 
         # 3. Unknown skill returns actionable error message listing candidates
         res_err = gsc.skill_read("non_existent_skill_xyz")
         self.assertIn("error", res_err)
-        self.assertIn("gsc_setup.md", res_err["error"])
+        self.assertIn("setup", res_err["error"])
 
 
 class TestGSCServiceInitialization(unittest.TestCase):

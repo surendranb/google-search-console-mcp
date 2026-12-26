@@ -101,7 +101,7 @@ The bundle's `mcp_config.json` launches `uvx google-search-console-mcp==0.14.0` 
 
 ### Skills over MCP (SEP-2640)
 
-Alongside the `skills_list` / `skill_read` tools, the server advertises the Skills-over-MCP extension (`io.modelcontextprotocol/skills` with `directoryRead: true`) and serves `skills/list`, `skills/get`, `resources/directory/read` and `skill://<name>/SKILL.md` from the same GitHub-first loader (local `skills/` fallback). Skill names are the directory names: `setup`, `brand-visibility`, `citation-opportunities`, `intent-efficiency`, `intent-segmentation`, `search-appearance-audit`, `performance-reporting`, `keyword-cannibalisation`, `gsc-argument-contract`. Legacy snake_case ids (`brand_visibility.md`) still work with `skills_list` / `skill_read`.
+The server advertises the Skills-over-MCP extension (`io.modelcontextprotocol/skills` with `directoryRead: true`) and serves `skills/list`, `skills/get`, `resources/directory/read` and `skill://<name>/SKILL.md`. Clients that advertise the extension should use it natively; `skills_list` / `skill_read` remain the fallback for clients without it. Every skill lives once at `skills/<name>/SKILL.md`, fetched GitHub-first by one shared loader with the bundled `skills/` directory as the offline fallback. The catalog is fetched concurrently and cached for 5 minutes, so repeated `skills/list` and `skills/get` calls do not re-fetch from GitHub. Skill names: `setup`, `brand-visibility`, `citation-opportunities`, `intent-efficiency`, `intent-segmentation`, `search-appearance-audit`, `performance-reporting`, `keyword-cannibalisation`, `gsc-argument-contract`. Legacy snake_case ids (`brand_visibility.md`) still work as `skill_read` aliases.
 
 ---
 

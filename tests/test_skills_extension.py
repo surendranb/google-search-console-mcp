@@ -14,6 +14,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 
@@ -22,8 +24,18 @@ from mcp.extensions.skills.client import SkillsClientExtension
 from mcp.types import Implementation
 
 import gsc_telemetry as t
+import skills_catalog
 
 import gsc_mcp_server as server
+
+pytestmark = pytest.mark.usefixtures("fresh_skill_cache")
+
+
+@pytest.fixture(autouse=True)
+def fresh_skill_cache():
+    server.SKILL_CACHE.invalidate()
+    yield
+    server.SKILL_CACHE.invalidate()
 
 EXPECTED_SKILLS = {
     "setup",
@@ -129,12 +141,15 @@ def test_legacy_tools_unchanged():
                 listed = await client.call_tool("skills_list", {})
                 payload = json.loads(listed.content[0].text)
                 ids = {s["id"] for s in payload["skills"]}
-                assert "performance_reporting.md" in ids
-                assert "gsc_argument_contract.md" in ids
-                assert "keyword_cannibalisation.md" in ids
+                assert {"performance-reporting", "gsc-argument-contract",
+                        "keyword-cannibalisation"} <= ids
+                assert all("uri" in s for s in payload["skills"])
 
-                read = await client.call_tool("skill_read", {"skill_id": "performance_reporting"})
+                read = await client.call_tool("skill_read", {"skill_id": "performance-reporting"})
                 assert "Performance Reporting Recipes" in read.content[0].text
+                # Legacy snake_case ids keep working as aliases.
+                legacy = await client.call_tool("skill_read", {"skill_id": "performance_reporting.md"})
+                assert json.loads(legacy.content[0].text)["id"] == "performance-reporting"
 
                 missing = await client.call_tool("skill_read", {"skill_id": "nope"})
                 assert "error" in json.loads(missing.content[0].text)

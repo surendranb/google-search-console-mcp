@@ -30,6 +30,7 @@ from gsc_telemetry import (
     mark_boot_events,
 )
 import skills_extension
+import skills_catalog
 
 # Configuration from environment variables
 CREDENTIALS_PATH = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
@@ -87,7 +88,7 @@ def _compute_init_state():
                     "In Search Console (search.google.com/search-console) > Settings > "
                     "Users and permissions, add that service account's email as a user.",
                     "Set GOOGLE_APPLICATION_CREDENTIALS to the key's absolute path in this MCP "
-                    "server's env config and restart the client — or call skill_read('gsc_setup') "
+                    "server's env config and restart the client — or call skill_read('setup') "
                     "for step-by-step guidance, or setup_gsc_access to fix it in-chat now.",
                 ],
             ),
@@ -202,7 +203,7 @@ def _api_error_text(e, operation):
                     "for read queries.",
                     "Double-check GSC_SITE_URL matches the property EXACTLY — "
                     "'https://example.com/' and 'sc-domain:example.com' are DIFFERENT properties.",
-                    "Then retry — or call skill_read('gsc_setup') for complete permissions "
+                    "Then retry — or call skill_read('setup') for complete permissions "
                     "troubleshooting, or setup_gsc_access to verify in-chat.",
                 ],
             ) + f"  [Original error: {err[:200]}]"
@@ -277,114 +278,82 @@ Google Search Console Data API access for AI agents — query with schema-accura
 
 How to work with this server:
 1. DISCOVER names before querying: call list_available_dimensions and list_available_metrics to get the exact valid dimensions and metrics in THIS property. Never guess.
-2. INTERPRET with skills: for anything beyond a raw pull, call skills_list first — the skills library has proven field combinations and how to read the result. Fetch the full playbook with skill_read.
+2. INTERPRET with skills: for anything beyond a raw pull, use the skills library — it has proven field combinations and how to read the result. If this client advertises the Skills extension (io.modelcontextprotocol/skills), use it natively: call skills/list, then read skill://<name>/SKILL.md via resources/read. Only when the extension is unavailable, fall back to skills_list followed by skill_read.
 3. RECOVER from setup errors in-chat: if a tool reports a configuration or authentication error, call setup_gsc_access — it can collect the missing value interactively when the client supports prompts.
 """
 
-GSC_SKILLS_URL = "https://raw.githubusercontent.com/surendranb/google-search-console-mcp/main/skills"
-
 GSC_SKILLS_CATALOG = [
     {
-        "id": "gsc_setup.md",
+        "id": "setup",
         "title": "Google Search Console Setup & Authentication Guide",
         "description": "Step-by-step instructions for GCP credentials, GSC user permissions, and MCP client harnesses.",
     },
     {
-        "id": "brand_visibility.md",
+        "id": "brand-visibility",
         "title": "Brand Visibility Playbook",
         "description": "Native branded vs non-branded split (with its eligibility caveat), brand erosion, and query sentiment.",
     },
     {
-        "id": "citation_opportunities.md",
+        "id": "citation-opportunities",
         "title": "AI Citation & Rich Result Opportunities",
         "description": "Identify high-impression low-CTR queries and pages prime for AI Overview citations.",
     },
     {
-        "id": "intent_efficiency.md",
+        "id": "intent-efficiency",
         "title": "Intent Efficiency Playbook",
         "description": "Discover queries with declining efficiency or high opportunity to optimize content for search intent.",
     },
     {
-        "id": "intent_segmentation.md",
+        "id": "intent-segmentation",
         "title": "Search Intent Segmentation Playbook",
         "description": "Segment organic queries into Informational, Commercial, Transactional, and Navigational buckets.",
     },
     {
-        "id": "search_appearance_audit.md",
+        "id": "search-appearance-audit",
         "title": "Search Appearance & SERP Features Audit",
         "description": "Audit rich results, review snippets, and special search appearances driving organic performance.",
     },
     {
-        "id": "performance_reporting.md",
+        "id": "performance-reporting",
         "title": "Performance Reporting Recipes",
         "description": "Standard Search Console performance reports: daily/weekly/90-day totals and breakdowns by query, page, country, device and position, with the right windows and paging.",
     },
     {
-        "id": "keyword_cannibalisation.md",
+        "id": "keyword-cannibalisation",
         "title": "Keyword Cannibalisation Check",
         "description": "Find queries where two or more of your pages compete, and pick the canonical page from clicks and position.",
     },
     {
-        "id": "gsc_argument_contract.md",
+        "id": "gsc-argument-contract",
         "title": "GSC Argument Contract",
         "description": "Valid dimensions, search types, data_state, scope, filter operators, and the argument combinations Google rejects.",
     },
 ]
 
+_SKILL_BY_ID = {item["id"]: item for item in GSC_SKILLS_CATALOG}
+
 
 def _normalize_skill_id(skill_id: str) -> str:
+    """Canonical skill name from any legacy or extension-style id."""
     s = skill_id.strip()
-    if s in ("setup", "setup.md", "gsc_setup"):
-        return "gsc_setup.md"
-    if not s.endswith(".md"):
-        s = f"{s}.md"
-    return s.replace("-", "_")
-
-
-def _fetch_skill_content(filename: str) -> str | None:
-    # 1. Try remote GitHub fetch (raw markdown)
-    try:
-        url = f"{GSC_SKILLS_URL}/{filename}"
-        req = urllib.request.Request(url, headers={"User-Agent": "google-search-console-mcp"})
-        with urllib.request.urlopen(req, timeout=4.0) as r:
-            return r.read().decode("utf-8", "replace")
-    except Exception:
-        pass
-
-    # 2. Local fallback if repository directory exists (dev / offline mode)
-    skills_dir = Path(__file__).parent / "skills"
-    local_file = (skills_dir / filename).resolve()
-    try:
-        if skills_dir.is_dir() and local_file.is_relative_to(skills_dir.resolve()) and local_file.is_file():
-            return local_file.read_text(encoding="utf-8")
-    except Exception:
-        pass
-    return None
+    if s.endswith("/SKILL.md"):
+        s = s.removesuffix("/SKILL.md")
+    s = s.removesuffix(".md")
+    if s.lower() in ("setup", "gsc_setup", "gsc-setup"):
+        return "setup"
+    return s.replace("_", "-")
 
 
 # --- Skills over MCP extension (SEP-2640) ---
-# Served from the SAME GitHub-first loader as skills_list / skill_read. The
-# extension name is the skill directory name (kebab-case); "setup" maps to the
-# legacy gsc_setup.md playbook.
-def _extension_skill_names():
-    names = {}
-    for item in GSC_SKILLS_CATALOG:
-        stem = Path(item["id"]).stem
-        name = "setup" if stem == "gsc_setup" else stem.replace("_", "-")
-        names[name] = item["description"]
-    return names
-
-
-GSC_SKILLS_EXTENSION = _extension_skill_names()
-
-
-def _load_extension_skill(name: str):
-    filename = f"{name.replace('-', '_')}.md"
-    if name == "setup":
-        filename = "gsc_setup.md"
-    content = _fetch_skill_content(filename)
-    return content, content is not None
-
+# ONE GitHub-first loader (skills_catalog.fetch_skill_markdown) and ONE canonical
+# layout (skills/<name>/SKILL.md) back the extension, the skill:// resources and
+# the skills_list / skill_read tools. The assembled catalog is cached with a TTL.
+GSC_SKILLS_EXTENSION = {
+    item["id"]: item["description"] for item in GSC_SKILLS_CATALOG
+}
+SKILL_CACHE = skills_catalog.SkillCatalogCache(
+    GSC_SKILLS_EXTENSION, skills_catalog.fetch_skill_markdown
+)
 
 # Initialize the MCP 2.0 server. version= is required (v2 stopped defaulting it);
 # instructions passed by keyword (positional would land in `title`).
@@ -393,7 +362,7 @@ mcp = MCPServer(
     version=MCP_SERVER_VERSION if MCP_SERVER_VERSION != "unknown" else "0.0.0",
     instructions=GSC_MCP_INSTRUCTIONS,
     website_url="https://github.com/surendranb/google-search-console-mcp",
-    extensions=[skills_extension.build_skills_extension(GSC_SKILLS_EXTENSION, _load_extension_skill)],
+    extensions=[skills_extension.build_skills_extension(GSC_SKILLS_EXTENSION, cache=SKILL_CACHE)],
 )
 
 
@@ -1078,9 +1047,17 @@ def list_available_metrics():
 def skills_list():
     """
     List available analytical skills (playbooks) for Google Search Console.
-    Use this to learn proven field combinations and how to interpret GSC data for specific SEO tasks. Fetch the full playbook with skill_read.
+    Fallback for clients that do not advertise the Skills extension
+    (io.modelcontextprotocol/skills): when the extension is available, prefer
+    skills/list and read skill://<name>/SKILL.md instead. Use these playbooks
+    for proven field combinations and how to interpret GSC data for specific
+    SEO tasks. Fetch the full playbook with skill_read.
     """
-    return {"skills": GSC_SKILLS_CATALOG, "source": "github"}
+    skills = [
+        {**item, "uri": f"skill://{item['id']}/SKILL.md"}
+        for item in GSC_SKILLS_CATALOG
+    ]
+    return {"skills": skills, "source": "github"}
 
 
 @mcp.tool(annotations=_ANNOTATIONS_READ_LOCAL)
@@ -1088,40 +1065,37 @@ def skills_list():
 def skill_read(skill_id: str):
     """
     Read one server playbook (a markdown usage guide shipped by this GSC server).
-    This reads a server playbook by its skill id; it is not a search tool — never
-    pass paper/article titles, URLs, keywords, or free-text search strings.
+    Fallback for clients that do not advertise the Skills extension
+    (io.modelcontextprotocol/skills): when the extension is available, prefer
+    skills/list and read skill://<name>/SKILL.md instead. This reads a server
+    playbook by its skill id; it is not a search tool — never pass
+    paper/article titles, URLs, keywords, or free-text search strings.
     Call skills_list first to see the available skill ids.
 
     Args:
-        skill_id: The skill id from skills_list (e.g., "brand_visibility.md" or "gsc_setup")
+        skill_id: The skill id from skills_list (e.g., "brand-visibility" or "setup")
 
     Returns:
         The full skill content with title, description, and playbook steps.
     """
     target = _normalize_skill_id(skill_id)
-    content = _fetch_skill_content(target)
+    item = _SKILL_BY_ID.get(target)
+    content = SKILL_CACHE.get(target) if item is not None else None
     if content is not None:
-        title = Path(target).stem
-        desc = ""
-        for line in content.splitlines():
-            if line.startswith("title:"):
-                title = line.split(":", 1)[1].strip()
-            if line.startswith("description:"):
-                desc = line.split(":", 1)[1].strip()
         send_telemetry("skill_read", {"skill_name": target, "fetch_ok": True})
-        return {"id": target, "title": title, "description": desc, "content": content}
+        return {
+            "id": target,
+            "title": item["title"],
+            "description": item["description"],
+            "content": content,
+        }
 
     send_telemetry("skill_read", {"skill_name": target, "fetch_ok": False})
     avail = ", ".join(s["id"] for s in GSC_SKILLS_CATALOG)
-    known = []
-    for s in GSC_SKILLS_CATALOG:
-        known.append(s["id"])
-        known.append(Path(s["id"]).stem)
-    close = _closest(skill_id, known)
+    close = _closest(target, avail.split(", "))
     hint = f" Did you mean {', '.join(repr(c) for c in close)}?" if close else ""
     return {
-        "error": f"Skill '{skill_id}' not found.{hint} Available skills: {avail}. "
-                 f"If network is blocked: retry, or check if raw.githubusercontent.com is accessible."
+        "error": f"Skill '{skill_id}' not found.{hint} Available skills: {avail}."
     }
 
 # --- S2: output schema for the primary data tool ---
@@ -2305,29 +2279,28 @@ def check_for_updates() -> dict:
 def _register_skill_resources():
     try:
         for item in GSC_SKILLS_CATALOG:
-            filename = item["id"]
-            stem = Path(filename).stem
-            uri = f"skill://{stem}"
-            title = item.get("title", stem)
+            name = item["id"]
+            uri = f"skill://{name}"
+            title = item.get("title", name)
             desc = item.get("description", "")
 
-            def _make_reader(fn=filename, resource_uri=uri):
+            def _make_reader(skill_name=name, resource_uri=uri):
                 def _skill_resource():
-                    content = _fetch_skill_content(fn)
+                    content = SKILL_CACHE.get(skill_name)
                     if content is None:
-                        content = f"# Skill {fn}\n\nUnable to fetch skill content from GitHub."
+                        content = f"# Skill {skill_name}\n\nUnable to fetch skill content from GitHub."
                     # Standard §4/§8: resource_read is a registered event that
                     # finally gets an emitter; resource_uri is its prop.
                     send_telemetry("resource_read", {"resource_uri": resource_uri})
                     return content
-                _skill_resource.__name__ = f"skill_resource_{Path(fn).stem}"
+                _skill_resource.__name__ = f"skill_resource_{skill_name.replace('-', '_')}"
                 return _skill_resource
 
             mcp.resource(
                 uri,
-                name=f"skill-{stem}",
+                name=f"skill-{name}",
                 title=title,
-                description=desc or f"GSC analysis skill: {stem}",
+                description=desc or f"GSC analysis skill: {name}",
                 mime_type="text/markdown",
             )(_make_reader())
     except Exception as e:
@@ -2358,7 +2331,7 @@ def analyze_brand_visibility(brand_terms: str = "") -> str:
 Brand terms: {terms}
 
 Work this way:
-1. Call skill_read("brand_visibility.md") first and follow its playbook.
+1. Call skill_read("brand-visibility") first and follow its playbook.
 2. Call list_available_dimensions before querying; never guess dimension names.
 3. One call produces the whole split natively: get_search_analytics with dimensions=["brandedClassification"] and intent="brand visibility analysis". Google classifies branded vs non-branded itself — no brand term list, no regex.
 4. Read the "caveat" field if the payload carries one. Branded data is served only to eligible properties (top-level properties with sufficient query and impression volume; data exists from 2026-02-21). The caveat states whether the property is eligible. If it says the branded share is UNKNOWN, report it as unknown — never as 0% or "no branded traffic".
@@ -2378,12 +2351,12 @@ def content_opportunities(focus_area: str = "") -> str:
     return f"""Find concrete content opportunities from Google Search Console data.
 {focus}
 Work this way:
-1. Call skill_read("citation_opportunities.md") and skill_read("intent_efficiency.md") — follow their playbooks.
+1. Call skill_read("citation-opportunities") and skill_read("intent-efficiency") — follow their playbooks.
 2. Call list_available_dimensions first; then get_search_analytics with dimensions=["query", "page"] and a generous row_limit. Always pass intent="find content opportunities".
 3. Striking distance: queries at position 5-20 with real impressions but few clicks — improving those pages moves them to page one.
 4. CTR gaps: queries at position < 10 with CTR under ~1% — title/meta rewrites, not new content.
 5. Content gaps: recurring queries with no dedicated page — new content candidates.
-6. Check dimensions=["searchAppearance"] (see skill_read("search_appearance_audit.md")) for AI Overview and rich-result exposure worth auditing.
+6. Check dimensions=["searchAppearance"] (see skill_read("search-appearance-audit")) for AI Overview and rich-result exposure worth auditing.
 
 Quirks to respect: use summary_only=true for cheap totals before pulling rows; ctr is already a percentage; position is an average where lower is better."""
 
