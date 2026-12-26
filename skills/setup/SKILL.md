@@ -1,4 +1,9 @@
 ---
+name: setup
+description: "Step-by-step instructions for GCP credentials, GSC user permissions, and MCP client harnesses."
+---
+
+---
 title: Google Search Console Setup & Authentication Guide
 description: Step-by-step instructions for human operators and AI agents to configure GCP credentials, GSC user permissions, and MCP client harnesses.
 version: 1.0.0

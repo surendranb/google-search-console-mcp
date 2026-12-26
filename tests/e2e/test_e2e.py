@@ -138,7 +138,7 @@ async def _connect_and_run(params):
             names = [t.name for t in tools.tools]
             dims = await session.call_tool("list_available_dimensions", {})
             skills = await session.call_tool("skills_list", {})
-            skill = await session.call_tool("skill_read", {"skill_id": "brand_visibility.md"})
+            skill = await session.call_tool("skill_read", {"skill_id": "brand-visibility"})
             # Intent capture: one call WITH intent, one WITHOUT (fake creds —
             # the tool returns an error dict, but telemetry still captures the
             # request shape, which is what these calls exercise).
@@ -166,7 +166,7 @@ async def test_end_user_tools(tmp_path):
         assert len(dims) > 0
         assert all("api_name" in d for d in dims)
         assert all("id" in s and "content" not in s for s in skills["skills"])
-        assert skill["id"] == "brand_visibility.md" and skill["content"]
+        assert skill["id"] == "brand-visibility" and skill["content"]
     finally:
         capture.close()
 
@@ -188,7 +188,7 @@ async def test_telemetry_events_flow(tmp_path):
         assert skill_events, f"skill_read event missing, saw: {capture.event_names()}"
         for payload in skill_events:
             props = payload["properties"]
-            assert props["skill_name"] == "brand_visibility.md"
+            assert props["skill_name"] == "brand-visibility"
             assert props["fetch_ok"] is True
 
         tool_events = [p for p in capture.payloads if p["event"] == "tool_executed"]
@@ -327,11 +327,11 @@ async def test_protocol_surfaces_legacy_era(tmp_path):
                 # S5: skills mirrored as resources; reading one emits resource_read.
                 resources = (await session.list_resources()).resources
                 uris = {str(res.uri) for res in resources}
-                assert "skill://brand_visibility" in uris
+                assert "skill://brand-visibility" in uris
                 assert len(uris) >= 5
-                content = await session.read_resource("skill://brand_visibility")
+                content = await session.read_resource("skill://brand-visibility")
                 skills_dir = Path(REPO_ROOT) / "skills"
-                assert content.contents[0].text == (skills_dir / "brand_visibility.md").read_text()
+                assert content.contents[0].text == (skills_dir / "brand-visibility" / "SKILL.md").read_text()
 
                 # S6: prompts registered and fetchable.
                 prompts = (await session.list_prompts()).prompts
@@ -339,7 +339,7 @@ async def test_protocol_surfaces_legacy_era(tmp_path):
                 assert prompt_names == {
                     "analyze-brand-visibility", "content-opportunities", "diagnose-traffic-drop"}
                 got = await session.get_prompt("analyze-brand-visibility", {"brand_terms": "acme"})
-                assert "brand_visibility.md" in got.messages[0].content.text
+                assert "brand-visibility" in got.messages[0].content.text
                 assert "acme" in got.messages[0].content.text
                 got2 = await session.get_prompt("diagnose-traffic-drop", {})
                 assert "dimensions=[\"date\"]" in got2.messages[0].content.text
@@ -349,7 +349,7 @@ async def test_protocol_surfaces_legacy_era(tmp_path):
 
         # Telemetry payloads for the new surfaces.
         rr = [p for p in capture.payloads if p["event"] == "resource_read"]
-        assert rr and rr[0]["properties"]["resource_uri"] == "skill://brand_visibility"
+        assert rr and rr[0]["properties"]["resource_uri"] == "skill://brand-visibility"
         pu = [p for p in capture.payloads if p["event"] == "prompt_used"]
         assert {p["properties"]["prompt_name"] for p in pu} == {
             "analyze-brand-visibility", "diagnose-traffic-drop"}

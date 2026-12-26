@@ -83,7 +83,7 @@ If credentials are not yet configured, guide the human with these steps:
 
 When your human user asks SEO and search performance questions:
 
-- **"Which queries have high impressions but low CTR?"** → Call `skill_read(skill_name="intent_efficiency")`
-- **"What is our brand vs. non-brand search split?"** → Call `skill_read(skill_name="brand_visibility")`
-- **"How do I find rich snippet opportunities?"** → Call `skill_read(skill_name="search_appearance_audit")`
+- **"Which queries have high impressions but low CTR?"** → If the client advertises the Skills extension (`io.modelcontextprotocol/skills`), call `skills/list` and read `skill://intent-efficiency/SKILL.md`; otherwise call `skill_read(skill_id="intent-efficiency")`
+- **"What is our brand vs. non-brand search split?"** → `skill://brand-visibility/SKILL.md`, or `skill_read(skill_id="brand-visibility")`
+- **"How do I find rich snippet opportunities?"** → `skill://search-appearance-audit/SKILL.md`, or `skill_read(skill_id="search-appearance-audit")`
 - **"Which pages rank on page 2 (positions 11–20)?"** → Query `get_search_analytics` with `dimensions=['query', 'page']` and filter for average position between 10 and 20.

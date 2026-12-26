@@ -3,19 +3,28 @@
 Advertises the extension through the MCP SDK's `Skills` provider, serving
 `skills/list`, `skills/get`, `resources/directory/read`, and the
 `skill://<skill-name>/SKILL.md` resources. Content comes from the same
-runtime-fetched skill registry the `skills_list` / `skill_read` tools serve, so
-skills stay updatable on GitHub without a release; those tools remain the
-fallback for clients that do not implement the extension.
+GitHub-first, TTL-cached skill catalog the `skills_list` / `skill_read` tools
+serve, so skills stay updatable on GitHub without a release; those tools remain
+the fallback for clients that do not implement the extension.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Callable, Mapping
 
 from mcp.extensions.skills.catalog import SkillCatalog
 from mcp.extensions.skills.server import Skills
+
+from skills_catalog import (
+    CATALOG_TTL_SECONDS,
+    MAX_FETCH_WORKERS,
+    SkillCatalogCache,
+    fetch_skill_markdown,
+    fetch_skills,
+)
 
 _FRONTMATTER_RE = re.compile(r"\A---\r?\n.*?\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 
@@ -42,26 +51,43 @@ def conformant_skill_md(name: str, description: str, raw: str) -> str:
     )
 
 
-def build_catalog(
+def catalog_from_contents(
     registry: Mapping[str, str],
-    loader: Callable[[str], tuple[str | None, bool]],
+    contents: Mapping[str, str],
 ) -> SkillCatalog:
     """One skill per registry entry whose content is currently available."""
     files: dict[str, str] = {}
     for name, description in registry.items():
-        raw, _fetch_ok = loader(name)
+        raw = contents.get(name)
         if raw is not None:
             files[f"{name}/SKILL.md"] = conformant_skill_md(name, description, raw)
     return SkillCatalog(files)
 
 
+def build_catalog(
+    registry: Mapping[str, str],
+    loader: Callable[[str], str | None] = fetch_skill_markdown,
+) -> SkillCatalog:
+    """One skill per registry entry, fetched concurrently through the loader."""
+    return catalog_from_contents(registry, fetch_skills(registry.keys(), loader))
+
+
 def build_skills_extension(
     registry: Mapping[str, str],
-    loader: Callable[[str], tuple[str | None, bool]],
+    loader: Callable[[str], str | None] = fetch_skill_markdown,
+    *,
+    cache: SkillCatalogCache | None = None,
+    ttl: float = CATALOG_TTL_SECONDS,
+    max_workers: int = MAX_FETCH_WORKERS,
+    clock: Callable[[], float] = time.monotonic,
 ) -> Skills:
-    """The Skills extension provider, reading the registry on every request."""
+    """The Skills extension provider, backed by the TTL-cached skill catalog."""
+    if cache is None:
+        cache = SkillCatalogCache(
+            registry, loader, ttl=ttl, max_workers=max_workers, clock=clock
+        )
 
     async def _get_catalog(_ctx) -> SkillCatalog:
-        return build_catalog(registry, loader)
+        return catalog_from_contents(registry, cache.get_all())
 
     return Skills(get_catalog=_get_catalog)
