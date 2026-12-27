@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.1 — 2026-12-27
+
+### Fixed
+- **Skills catalog loading**: new `skills_catalog.py` with one GitHub-first loader (raw GitHub, bundled `skills/` fallback), concurrent fetch (up to 8 workers), and a 5-minute TTL single-flight cache shared by `skills/list`, `skills/get`, `skill://<name>/SKILL.md`, `skills_list`, and `skill_read` — one GitHub fetch per skill per 5 minutes.
+- **Extension-first instructions**: server instructions and the `skills_list` / `skill_read` tool descriptions now direct models to use `skills/list` + `skill://<name>/SKILL.md` when the client advertises `io.modelcontextprotocol/skills`, with the legacy tools as the fallback.
+- **Canonical skills layout**: every skill lives only at `skills/<name>/SKILL.md` (added `skills/setup/SKILL.md`, removed the duplicate `skills/*.md` copies); extension, resources, and tools share the same loader and cache, and legacy snake_case ids continue to work as aliases. The wheel now ships `skills_catalog.py` and `skills/`.
+
 ## 0.14.0 — 2026-12-25
 
 ### Added
