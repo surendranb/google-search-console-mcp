@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "google-search-console",
   "displayName": "Google Search Console",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "Query Google Search Console search performance, keyword rankings, URL index status, sitemaps, and AI Overview citations from your AI agents.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

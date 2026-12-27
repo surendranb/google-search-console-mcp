@@ -79,7 +79,7 @@ claude mcp add google-search-console -- uvx google-search-console-mcp
 ```bash
 agy plugin install https://github.com/surendranb/google-search-console-mcp
 ```
-The bundle's `mcp_config.json` launches `uvx google-search-console-mcp==0.14.0` and declares `GOOGLE_APPLICATION_CREDENTIALS` (path to your service account JSON key) and `GSC_SITE_URL` (verified property, e.g. `https://example.com/` or `sc-domain:example.com`) as plugin variables to fill in when enabling the plugin.
+The bundle's `mcp_config.json` launches `uvx google-search-console-mcp==0.14.1` and declares `GOOGLE_APPLICATION_CREDENTIALS` (path to your service account JSON key) and `GSC_SITE_URL` (verified property, e.g. `https://example.com/` or `sc-domain:example.com`) as plugin variables to fill in when enabling the plugin.
 
 ---
 
@@ -125,9 +125,9 @@ Grain and limits enforced before the API is called:
 
 On 2026-12-23 an unauthenticated `POST https://searchconsole.googleapis.com/mcp` with `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` returned HTTP 200 and two read-only tools: `query` and `sites_list`. An unauthenticated `tools/call` on `sites_list` returned HTTP 401: "Request is missing required authentication credential. Expected OAuth 2 access token". Google publishes no documentation for this endpoint; it was reported on 2026-12-22 by [Search Engine Roundtable](https://www.seroundtable.com/google-search-console-mcp-42834.html) and [Search Engine Journal](https://www.searchenginejournal.com/google-server-lets-ai-assistants-query-search-console-data/602670/).
 
-This server (0.14.0) exposes 11 tools. The table compares only what the 2026-12-23 probe and this README support.
+This server (0.14.1) exposes 11 tools. The table compares only what the 2026-12-23 probe and this README support.
 
-| Capability | Google's endpoint (`https://searchconsole.googleapis.com/mcp`, probed 2026-12-23) | This server (0.14.0) |
+| Capability | Google's endpoint (`https://searchconsole.googleapis.com/mcp`, probed 2026-12-23) | This server (0.14.1) |
 |---|---|---|
 | Tools exposed | 2: `query`, `sites_list` | 11: `get_search_analytics`, `get_data_status`, `compare_performance`, `get_ai_share`, `list_sites`, `inspect_url`, `list_sitemaps`, `submit_sitemap`, `delete_sitemap`, `skills_list`, `skill_read` |
 | URL inspection | no tool exposed | `inspect_url` |
