@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.2 — 2026-12-29
+
+### Fixed
+- Client-side Windows socket failures (`[WinError 10060] A connection attempt failed ...`) are now classified as transient upstream errors (retry once) instead of falling through to the residual "SEARCH CONSOLE REJECTED THIS CALL" query-shape brief. `_TRANSIENT_MARKERS` adds the WinError 10060 wording and the connection-failure phrases, so `_api_error_text` and `_is_transient_error` both take the transient branch.
+
 ## 0.14.1 — 2026-12-27
 
 ### Fixed
