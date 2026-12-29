@@ -162,6 +162,10 @@ _TRANSIENT_MARKERS = (
     "429", "503", "504", "unavailable", "resource_exhausted", "resourceexhausted",
     "timed out", "timeout", "deadline", "backend error", "connection reset",
     "connection aborted", "stream removed", "recvmsg", "socket closed",
+    # Windows socket connection failures (e.g. WinError 10060) are client-side
+    # network timeouts, not query rejections.
+    "winerror 10060", "connection attempt failed",
+    "connected party did not properly respond", "connected host has failed to respond",
 )
 
 

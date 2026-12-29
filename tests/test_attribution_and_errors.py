@@ -219,6 +219,40 @@ class ValidationAndRetryTests(unittest.TestCase):
         self.assertEqual(calls["n"], 2)
         self.assertEqual(res["metadata"]["total_rows"], 1)
 
+    def test_winerror_10060_is_transient_not_a_query_rejection(self):
+        winerror = (
+            "[WinError 10060] A connection attempt failed because the connected party "
+            "did not properly respond after a period of time, or established connection "
+            "failed because connected host has failed to respond"
+        )
+        text = gsc._api_error_text(Exception(winerror), "fetching search analytics")
+        self.assertIn("Transient upstream failure", text)
+        self.assertNotIn("SEARCH CONSOLE REJECTED THIS CALL", text)
+        self.assertEqual(gsc._LAST_BRIEF["brief_version"], gsc.BRIEF_TRANSIENT)
+        self.assertEqual(gsc._LAST_BRIEF["error_category"], "TransientError")
+        self.assertTrue(gsc._is_transient_error(Exception(winerror)))
+
+    def test_winerror_10060_retries_once_then_reports_transient(self):
+        winerror = (
+            "[WinError 10060] A connection attempt failed because the connected party "
+            "did not properly respond after a period of time, or established connection "
+            "failed because connected host has failed to respond"
+        )
+        calls = {"n": 0}
+
+        def _timeout_query(siteUrl=None, body=None, **kw):
+            calls["n"] += 1
+            resp = MagicMock()
+            resp.execute.side_effect = Exception(winerror)
+            return resp
+
+        self.service.searchanalytics().query.side_effect = _timeout_query
+        res = asyncio.run(gsc.get_search_analytics(
+            start_date="2026-06-01", end_date="2026-06-10", dimensions=["page"]))
+        self.assertEqual(calls["n"], 2)
+        self.assertIn("Transient upstream failure", res["error"])
+        self.assertNotIn("SEARCH CONSOLE REJECTED THIS CALL", res["error"])
+
     def test_empty_upstream_body_is_retried_once(self):
         calls = {"n": 0}
 
