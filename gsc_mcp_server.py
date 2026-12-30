@@ -2065,6 +2065,13 @@ def compare_performance(
         return curr_res
     current_start = curr_res.get("metadata", {}).get("start_date", current_start)
     current_end = curr_res.get("metadata", {}).get("end_date", current_end)
+    # The impl normalizes dimension/scope aliases (e.g. 'search_appearance'
+    # -> 'searchAppearance', 'genai' -> 'generativeAi') and reports the
+    # canonical forms in metadata; the data rows are keyed by those names.
+    # Joining on the raw caller spellings would yield null dimension values
+    # and collide every row onto one key, mismatching prior-period rows.
+    dimensions = curr_res.get("metadata", {}).get("dimensions") or dimensions
+    canonical_scope = curr_res.get("metadata", {}).get("scope")
 
     # Fetch prior
     prior_res = _get_search_analytics_impl(
@@ -2124,7 +2131,7 @@ def compare_performance(
             "impressions_prior": p_impr,
             "impressions_delta": d_impr,
         })
-        if not (scope and scope.strip().lower() == "generativeai"):
+        if canonical_scope != "generativeAi":
             row_dict.update({
                 "position_current": r.get("position", 0.0),
                 "position_prior": p.get("position", 0.0),
@@ -2150,9 +2157,9 @@ def compare_performance(
         },
         "comparison": comparison[:row_limit]
     }
-    if scope is not None:
-        result["scope"] = "generativeAi" if scope.strip().lower() == "generativeai" else scope
-    if scope and scope.strip().lower() == "generativeai":
+    if canonical_scope is not None:
+        result["scope"] = canonical_scope
+    if canonical_scope == "generativeAi":
         result["caveat"] = (
             f"Generative AI data starts on {GENERATIVE_AI_SCOPE_FLOOR}; earlier start dates "
             "are clamped to that date. Google does not return query-level breakdowns or average "
