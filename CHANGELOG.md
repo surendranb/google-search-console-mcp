@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.3 — 2026-12-30
+
+### Fixed
+- `compare_performance` joins current and prior rows on the canonical dimension and scope names reported by the query metadata, so accepted aliases (`search_appearance` → `searchAppearance`, `genai` → `generativeAi`) no longer collapse rows onto one key or mismatch prior-period rows. Generative AI scope aliases now return the canonical scope and the start-date caveat, and omit the position fields Google does not return. Contributed by @xmacg198620 in [#31](https://github.com/surendranb/google-search-console-mcp/pull/31).
+
 ## 0.14.2 — 2026-12-29
 
 ### Fixed
