@@ -285,6 +285,68 @@ class TestGSCUtilityHardening(unittest.TestCase):
         self.assertEqual(kw1["clicks_delta"], 20)
         self.assertEqual(kw1["clicks_pct_change"], 25.0)
 
+    def test_compare_performance_dimension_alias_joins_on_canonical_name(self):
+        """'search_appearance' is an accepted alias; rows come back keyed by
+        'searchAppearance', so the period join must use the canonical name or
+        every row gets a null dimension and matches the same prior row."""
+        query_mock = MagicMock()
+        self.mock_service.searchanalytics().query = query_mock
+        query_mock.return_value.execute.side_effect = [
+            {"rows": [
+                {"keys": ["WEB_LIGHT"], "clicks": 100, "impressions": 1000,
+                 "ctr": 0.10, "position": 3.0},
+                {"keys": ["AMP"], "clicks": 50, "impressions": 500,
+                 "ctr": 0.10, "position": 5.0},
+            ]},
+            {"rows": [
+                {"keys": ["WEB_LIGHT"], "clicks": 80, "impressions": 800,
+                 "ctr": 0.10, "position": 4.0},
+                {"keys": ["AMP"], "clicks": 70, "impressions": 700,
+                 "ctr": 0.10, "position": 4.0},
+            ]},
+        ]
+
+        res = gsc.compare_performance(
+            current_start="2026-10-01",
+            current_end="2026-10-31",
+            prior_start="2026-09-01",
+            prior_end="2026-09-30",
+            dimensions=["search_appearance"],
+            site_url="https://default.example.com/",
+        )
+
+        by_appearance = {r["searchAppearance"]: r for r in res["comparison"]}
+        self.assertEqual(set(by_appearance), {"WEB_LIGHT", "AMP"})
+        self.assertEqual(by_appearance["WEB_LIGHT"]["clicks_prior"], 80)
+        self.assertEqual(by_appearance["WEB_LIGHT"]["clicks_delta"], 20)
+        self.assertEqual(by_appearance["AMP"]["clicks_prior"], 70)
+        self.assertEqual(by_appearance["AMP"]["clicks_delta"], -20)
+
+    def test_compare_performance_scope_alias_omits_position(self):
+        """Scope aliases the impl accepts ('genai') must behave exactly like
+        'generativeAi': canonical scope reported, caveat present, and no
+        fabricated position 0.0 (Google returns no position on that scope)."""
+        query_mock = MagicMock()
+        self.mock_service.searchanalytics().query = query_mock
+        query_mock.return_value.execute.side_effect = [
+            {"rows": [{"keys": ["/page"], "clicks": 4, "impressions": 40, "ctr": 0.1}]},
+            {"rows": [{"keys": ["/page"], "clicks": 2, "impressions": 20, "ctr": 0.1}]},
+        ]
+
+        result = gsc.compare_performance(
+            current_start="2026-06-01",
+            current_end="2026-06-07",
+            prior_start="2026-05-25",
+            prior_end="2026-05-31",
+            dimensions=["page"],
+            site_url="https://example.com/",
+            scope="genai",
+        )
+
+        self.assertEqual(result["scope"], "generativeAi")
+        self.assertIn("position", result["caveat"])
+        self.assertNotIn("position_current", result["comparison"][0])
+
     def test_dynamic_github_skills_and_setup(self):
         """Dynamic GitHub skills loader lists and reads setup and analytical playbooks."""
         # 1. skills_list uses the one canonical skills/<name>/SKILL.md layout
