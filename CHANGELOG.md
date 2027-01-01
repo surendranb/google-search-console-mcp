@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.0 — 2027-01-01
+
+### Added
+- **`add_site`** (Search Console `sites.add`): adds a site property to the account. Takes `site_url` — URL-prefix (`https://example.com/`), Domain (`sc-domain:example.com`), or a bare domain normalized to `sc-domain:`.
+- **Opt-in admin write gate** (`GSC_ENABLE_ADMIN_WRITES=1`): `add_site`, `submit_sitemap` and `delete_sitemap` now return `[ADMIN WRITES DISABLED]` with instructions unless the variable is set to `1`/`true`/`yes`/`on`. Read tools are unaffected. Tool descriptions say WRITE explicitly, and annotations stay honest (`read_only_hint: false`; `delete_sitemap` also `destructive_hint: true`).
+- Server instructions note that write tools are opt-in and must not be retried after `[ADMIN WRITES DISABLED]`; `skills/setup/SKILL.md` gains an onboarding section (`add_site` → `submit_sitemap` → `get_sitemaps` → `delete_sitemap`).
+- Mocked tests (`tests/test_admin_writes.py`) for the gate, `sites.add` calls, domain normalization, error mapping, transient retry and write annotations.
+
+### Fixed
+- Docs listed a non-existent `list_sitemaps` tool; the actual name is `get_sitemaps` (sitemaps.list). README, `llms.txt`, `AGENTS.md`, website and plugin manifest corrected, and the sitemap parameters are documented as `sitemap_url` / `site_url`.
+
 ## 0.14.3 — 2026-12-30
 
 ### Fixed

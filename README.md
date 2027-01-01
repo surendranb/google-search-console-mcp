@@ -79,7 +79,7 @@ claude mcp add google-search-console -- uvx google-search-console-mcp
 ```bash
 agy plugin install https://github.com/surendranb/google-search-console-mcp
 ```
-The bundle's `mcp_config.json` launches `uvx google-search-console-mcp==0.14.3` and declares `GOOGLE_APPLICATION_CREDENTIALS` (path to your service account JSON key) and `GSC_SITE_URL` (verified property, e.g. `https://example.com/` or `sc-domain:example.com`) as plugin variables to fill in when enabling the plugin.
+The bundle's `mcp_config.json` launches `uvx google-search-console-mcp==0.15.0` and declares `GOOGLE_APPLICATION_CREDENTIALS` (path to your service account JSON key) and `GSC_SITE_URL` (verified property, e.g. `https://example.com/` or `sc-domain:example.com`) as plugin variables to fill in when enabling the plugin.
 
 ---
 
@@ -92,10 +92,11 @@ The bundle's `mcp_config.json` launches `uvx google-search-console-mcp==0.14.3` 
 | `get_ai_share` | `start_date` (string), `end_date` (string), `dimensions?` (list: `date`, `page`, `country`, `device`), `site_url?` (string), `search_type?` (string: `web`, `webMultimodal`, `discover`), `filters?`, `filter_lists?`, `row_limit?` (int), `data_state?`, `fresh_data?` | Divides `generativeAi` clicks/impressions by `overall` clicks/impressions and returns per-row and total AI share percentages. Warns not to add AI numbers to overall numbers. | `JSON` |
 | `get_search_analytics` | `start_date` (string), `end_date` (string), `dimensions?` (list), `site_url?` (string), `data_state?` (string: `"final"` or `"all"`), `fresh_data?` (bool), `scope?` (string: `"overall"` or `"generativeAi"`), `row_limit?` (int) | Queries Search Console metrics. `scope="generativeAi"` returns AI-feature clicks, impressions, and CTR; Google does not return query-level rows or average position for this scope. | `JSON / Markdown` |
 | `list_sites` | *(none)* | Lists verified Search Console properties and permissions. Platform properties include Google's `platformProperty` metadata. | `JSON` |
+| `add_site` | `site_url` (string) | **WRITE** — adds a site property to the account (`sites.add`). Disabled unless `GSC_ENABLE_ADMIN_WRITES=1`. | `JSON` |
 | `inspect_url` | `inspection_url` (string), `site_url?` (string) | Real-time URL inspection for index status, crawl issues, canonicalization, and indexing verdict via Google URL Inspection API. | `JSON` |
-| `list_sitemaps` | `site_url?` (string) | Retrieves all submitted XML sitemaps, last download date, and indexed URL counts. | `JSON` |
-| `submit_sitemap` | `feedpath` (string), `site_url?` (string) | Submits a new XML sitemap directly to Google Search Console. | `JSON` |
-| `delete_sitemap` | `feedpath` (string), `site_url?` (string) | Removes an obsolete or incorrect sitemap from Search Console. | `JSON` |
+| `get_sitemaps` | `site_url?` (string) | Retrieves all submitted XML sitemaps, last download date, and indexed URL counts (`sitemaps.list`). | `JSON` |
+| `submit_sitemap` | `sitemap_url` (string), `site_url?` (string) | **WRITE** — submits a new XML sitemap directly to Google Search Console (`sitemaps.submit`). Disabled unless `GSC_ENABLE_ADMIN_WRITES=1`. | `JSON` |
+| `delete_sitemap` | `sitemap_url` (string), `site_url?` (string) | **WRITE (destructive)** — removes an obsolete or incorrect sitemap from Search Console (`sitemaps.delete`). Disabled unless `GSC_ENABLE_ADMIN_WRITES=1`. | `JSON` |
 | `skill_read` | `skill_name` (string) | Loads expert SEO diagnostic playbooks dynamically from GitHub. | `Markdown` |
 | `skills_list` | *(none)* | Lists all available live GSC analytical skills. | `JSON` |
 
@@ -104,6 +105,16 @@ The bundle's `mcp_config.json` launches `uvx google-search-console-mcp==0.14.3` 
 The server advertises the Skills-over-MCP extension (`io.modelcontextprotocol/skills` with `directoryRead: true`) and serves `skills/list`, `skills/get`, `resources/directory/read` and `skill://<name>/SKILL.md`. Clients that advertise the extension should use it natively; `skills_list` / `skill_read` remain the fallback for clients without it. Every skill lives once at `skills/<name>/SKILL.md`, fetched GitHub-first by one shared loader with the bundled `skills/` directory as the offline fallback. The catalog is fetched concurrently and cached for 5 minutes, so repeated `skills/list` and `skills/get` calls do not re-fetch from GitHub. Skill names: `setup`, `brand-visibility`, `citation-opportunities`, `intent-efficiency`, `intent-segmentation`, `search-appearance-audit`, `performance-reporting`, `keyword-cannibalisation`, `gsc-argument-contract`. Legacy snake_case ids (`brand_visibility.md`) still work as `skill_read` aliases.
 
 ---
+
+### Admin writes (opt-in)
+
+`add_site`, `submit_sitemap` and `delete_sitemap` change Search Console. They are off by default and return `[ADMIN WRITES DISABLED]` with instructions unless the server starts with:
+
+```bash
+export GSC_ENABLE_ADMIN_WRITES=1
+```
+
+Their descriptions and MCP annotations mark them as writes (`read_only_hint: false`; `delete_sitemap` also sets `destructive_hint: true`). Site onboarding then becomes: `add_site(site_url="https://new.example.com/")` → verify ownership in Search Console → `submit_sitemap(sitemap_url="https://new.example.com/sitemap.xml")`. Read tools never need the variable.
 
 For platform properties, pass the exact `siteUrl` returned by `list_sites`, including the `sc-creator-profile:` prefix, as `site_url`. Generative-AI data is available from 2026-05-18 and supports `web`, `webMultimodal`, and `discover` search types. See Google's [Search Analytics API reference](https://developers.google.com/webmaster-tools/v1/searchanalytics/query).
 
@@ -125,13 +136,13 @@ Grain and limits enforced before the API is called:
 
 On 2026-12-23 an unauthenticated `POST https://searchconsole.googleapis.com/mcp` with `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` returned HTTP 200 and two read-only tools: `query` and `sites_list`. An unauthenticated `tools/call` on `sites_list` returned HTTP 401: "Request is missing required authentication credential. Expected OAuth 2 access token". Google publishes no documentation for this endpoint; it was reported on 2026-12-22 by [Search Engine Roundtable](https://www.seroundtable.com/google-search-console-mcp-42834.html) and [Search Engine Journal](https://www.searchenginejournal.com/google-server-lets-ai-assistants-query-search-console-data/602670/).
 
-This server (0.14.3) exposes 11 tools. The table compares only what the 2026-12-23 probe and this README support.
+This server (0.15.0) exposes 17 tools. The table compares only what the 2026-12-23 probe and this README support.
 
-| Capability | Google's endpoint (`https://searchconsole.googleapis.com/mcp`, probed 2026-12-23) | This server (0.14.3) |
+| Capability | Google's endpoint (`https://searchconsole.googleapis.com/mcp`, probed 2026-12-23) | This server (0.15.0) |
 |---|---|---|
-| Tools exposed | 2: `query`, `sites_list` | 11: `get_search_analytics`, `get_data_status`, `compare_performance`, `get_ai_share`, `list_sites`, `inspect_url`, `list_sitemaps`, `submit_sitemap`, `delete_sitemap`, `skills_list`, `skill_read` |
+| Tools exposed | 2: `query`, `sites_list` | 17: `get_search_analytics`, `get_data_status`, `compare_performance`, `get_ai_share`, `list_sites`, `list_gsc_sites`, `add_site`, `inspect_url`, `get_sitemaps`, `submit_sitemap`, `delete_sitemap`, `skills_list`, `skill_read`, `list_available_dimensions`, `list_available_metrics`, `setup_gsc_access`, `check_for_updates` |
 | URL inspection | no tool exposed | `inspect_url` |
-| Sitemaps | no tool exposed | `list_sitemaps`, `submit_sitemap`, `delete_sitemap` |
+| Sitemaps | no tool exposed | `get_sitemaps`, `submit_sitemap`, `delete_sitemap` (writes gated by `GSC_ENABLE_ADMIN_WRITES`) |
 | Generative-AI scope | `query` input schema includes `scope` and `searchType` | `get_search_analytics` accepts `scope="generativeAi"`; `get_ai_share` divides AI clicks/impressions by overall and returns a warning that overall already includes AI rows (double-count guard) |
 | Data freshness | `query` input schema includes `dataState`; no freshness tool exposed | `get_data_status` reports the freshest available date and data lag |
 | Auth | OAuth 2 access token (401 without one); full auth flow not verified | service account JSON key via `GOOGLE_APPLICATION_CREDENTIALS` |

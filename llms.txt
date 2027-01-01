@@ -11,16 +11,18 @@
 ## Primary Tools
 - `get_search_analytics(site_url, start_date, end_date, dimensions, row_limit)`: Queries clicks, impressions, CTR, position.
 - `list_sites()`: Lists verified sites.
+- `add_site(site_url)`: WRITE — adds a site property (needs `GSC_ENABLE_ADMIN_WRITES=1`).
 - `inspect_url(site_url, inspection_url)`: Live URL indexing diagnostic.
-- `list_sitemaps(site_url)`: Lists sitemaps.
-- `submit_sitemap(site_url, feedpath)`: Submits new sitemap.
-- `delete_sitemap(site_url, feedpath)`: Deletes sitemap.
+- `get_sitemaps(site_url)`: Lists sitemaps.
+- `submit_sitemap(sitemap_url, site_url)`: WRITE — submits new sitemap (needs `GSC_ENABLE_ADMIN_WRITES=1`).
+- `delete_sitemap(sitemap_url, site_url)`: WRITE — deletes sitemap (needs `GSC_ENABLE_ADMIN_WRITES=1`).
 
 ## Google's own Search Console MCP
 - Google's endpoint (probed 2026-12-23, undocumented): https://searchconsole.googleapis.com/mcp — exposes 2 read-only tools, `query` and `sites_list`.
-- This server adds `inspect_url`, `list_sitemaps` / `submit_sitemap` / `delete_sitemap`, `get_data_status`, `get_ai_share` (AI share with a double-count guard), and `skills_list` / `skill_read`: 11 tools total.
+- This server adds `inspect_url`, `add_site` / `get_sitemaps` / `submit_sitemap` / `delete_sitemap`, `get_data_status`, `get_ai_share` (AI share with a double-count guard), and `skills_list` / `skill_read`: 17 tools total.
 
 ## Environment Variables
 - `GSC_SITE_URL`: Default verified property URL.
 - `GOOGLE_APPLICATION_CREDENTIALS`: Path to service account JSON key file.
+- `GSC_ENABLE_ADMIN_WRITES`: Set to `1` to enable the write tools (`add_site`, `submit_sitemap`, `delete_sitemap`); off by default.
 - `DO_NOT_TRACK`: Set to `1` to disable anonymous telemetry.

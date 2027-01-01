@@ -201,15 +201,27 @@ npx -y google-search-console-mcp
 <td style="text-align:left"><code>JSON</code></td>
 </tr>
 <tr>
-<td style="text-align:left"><code>list_sitemaps</code></td>
+<td style="text-align:left"><code>add_site</code></td>
+<td style="text-align:left"><code>site_url</code></td>
+<td style="text-align:left">Write — adds a site property (<code>sites.add</code>). Needs <code>GSC_ENABLE_ADMIN_WRITES=1</code>.</td>
+<td style="text-align:left"><code>JSON</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>get_sitemaps</code></td>
 <td style="text-align:left"><code>site_url</code></td>
 <td style="text-align:left">Retrieves all submitted sitemaps and their last crawl timestamp.</td>
 <td style="text-align:left"><code>JSON</code></td>
 </tr>
 <tr>
 <td style="text-align:left"><code>submit_sitemap</code></td>
-<td style="text-align:left"><code>site_url</code>, <code>feedpath</code></td>
-<td style="text-align:left">Submits a fresh XML sitemap endpoint to Googlebot.</td>
+<td style="text-align:left"><code>site_url</code>, <code>sitemap_url</code></td>
+<td style="text-align:left">Write — submits a fresh XML sitemap endpoint to Googlebot. Needs <code>GSC_ENABLE_ADMIN_WRITES=1</code>.</td>
+<td style="text-align:left"><code>JSON</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>delete_sitemap</code></td>
+<td style="text-align:left"><code>site_url</code>, <code>sitemap_url</code></td>
+<td style="text-align:left">Write — removes a sitemap from the property. Needs <code>GSC_ENABLE_ADMIN_WRITES=1</code>.</td>
 <td style="text-align:left"><code>JSON</code></td>
 </tr>
 </tbody>

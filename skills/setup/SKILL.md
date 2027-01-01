@@ -111,3 +111,18 @@ claude mcp add google-search-console -e GOOGLE_APPLICATION_CREDENTIALS="/Users/Y
 Once configured and the client is restarted, run:
 1. `list_sites()`: Should return your verified web properties with `permissionLevel: siteFullUser` or `siteOwner`.
 2. `get_data_status(site_url="https://example.com/")`: Should return the freshest available search date and data publication status.
+
+---
+
+## 6. Onboarding a New Property & Sitemap (Opt-in Writes)
+
+Write tools are disabled unless the server starts with `GSC_ENABLE_ADMIN_WRITES=1`; without it they return `[ADMIN WRITES DISABLED]` and change nothing. Do not retry past that error — ask the operator to set the variable and restart.
+
+With the gate on, a new-site onboarding pass is:
+
+1. `add_site(site_url="https://new.example.com/")` — adds the URL-prefix property (use `sc-domain:example.com` for a Domain property). Adding a property does not verify ownership; the operator must still verify it in Search Console.
+2. `submit_sitemap(sitemap_url="https://new.example.com/sitemap.xml", site_url="https://new.example.com/")` — registers the sitemap on that property.
+3. `get_sitemaps(site_url="https://new.example.com/")` — confirms `lastSubmitted`, warnings and errors.
+4. `delete_sitemap(sitemap_url="...", site_url="...")` — destructive; removes a stale sitemap before re-submitting a corrected one.
+
+These calls need owner-level access to the property; an account without it gets a 403 permission error.

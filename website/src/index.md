@@ -115,7 +115,9 @@ claude mcp add gsc -- uvx google-search-console-mcp
 | `get_search_analytics` | `site_url`, `start_date`, `end_date`, `dimensions` | Fetches clicks, impressions, CTR, and average position across query/page/device. | `JSON` |
 | `inspect_url` | `site_url`, `inspection_url` | Checks index status, crawl issues, and canonical URL compliance. | `JSON` |
 | `list_sites` | *(none)* | Lists all verified web properties in the connected GSC account. | `JSON` |
-| `list_sitemaps` | `site_url` | Retrieves all submitted sitemaps and their last crawl timestamp. | `JSON` |
-| `submit_sitemap` | `site_url`, `feedpath` | Submits a fresh XML sitemap endpoint to Googlebot. | `JSON` |
+| `add_site` | `site_url` | **Write** — adds a site property (`sites.add`). Needs `GSC_ENABLE_ADMIN_WRITES=1`. | `JSON` |
+| `get_sitemaps` | `site_url` | Retrieves all submitted sitemaps and their last crawl timestamp. | `JSON` |
+| `submit_sitemap` | `site_url`, `sitemap_url` | **Write** — submits a fresh XML sitemap endpoint to Googlebot. Needs `GSC_ENABLE_ADMIN_WRITES=1`. | `JSON` |
+| `delete_sitemap` | `site_url`, `sitemap_url` | **Write** — removes a sitemap from the property. Needs `GSC_ENABLE_ADMIN_WRITES=1`. | `JSON` |
 
 </section>

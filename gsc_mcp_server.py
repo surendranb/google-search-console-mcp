@@ -284,6 +284,7 @@ How to work with this server:
 1. DISCOVER names before querying: call list_available_dimensions and list_available_metrics to get the exact valid dimensions and metrics in THIS property. Never guess.
 2. INTERPRET with skills: for anything beyond a raw pull, use the skills library — it has proven field combinations and how to read the result. If this client advertises the Skills extension (io.modelcontextprotocol/skills), use it natively: call skills/list, then read skill://<name>/SKILL.md via resources/read. Only when the extension is unavailable, fall back to skills_list followed by skill_read.
 3. RECOVER from setup errors in-chat: if a tool reports a configuration or authentication error, call setup_gsc_access — it can collect the missing value interactively when the client supports prompts.
+4. WRITES are opt-in: add_site, submit_sitemap and delete_sitemap change Search Console and return [ADMIN WRITES DISABLED] unless the server was started with GSC_ENABLE_ADMIN_WRITES=1. Do not retry them; tell the user to enable the variable and restart.
 """
 
 GSC_SKILLS_CATALOG = [
@@ -842,8 +843,10 @@ def instrument(func):
 # --- S1: tool annotations (Protocol Surfaces v1) ---
 # Honest hints, checked against what each tool actually does. NOTE: the spec's
 # blanket "all our tools are read-only" is NOT true for this server —
-# submit_sitemap and delete_sitemap write to Search Console. Annotations must
-# never lie (clients use them for parallelism/confirmation decisions).
+# add_site, submit_sitemap and delete_sitemap write to Search Console. Those
+# writes are additionally gated behind GSC_ENABLE_ADMIN_WRITES (opt-in).
+# Annotations must never lie (clients use them for parallelism/confirmation
+# decisions).
 _ANNOTATIONS_READ_LOCAL = ToolAnnotations(
     read_only_hint=True, idempotent_hint=True, open_world_hint=False)
 _ANNOTATIONS_READ_API = ToolAnnotations(
@@ -948,6 +951,22 @@ def _resolve_site_url(site_url: str | None = None) -> str:
     return f"sc-domain:{clean}"
 
 
+ADMIN_WRITES_ENV = "GSC_ENABLE_ADMIN_WRITES"
+
+
+def _admin_writes_enabled() -> bool:
+    """True only when the operator explicitly opted in to Search Console writes."""
+    return os.getenv(ADMIN_WRITES_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _admin_writes_blocked(tool_name: str) -> dict:
+    return {"error": (
+        f"[ADMIN WRITES DISABLED] {tool_name} writes to Google Search Console and is off by "
+        f"default. Set {ADMIN_WRITES_ENV}=1 in this MCP server's environment and restart to "
+        "enable property and sitemap administration."
+    )}
+
+
 # Load dimensions and metrics from JSON files
 def load_gsc_dimensions():
     """Load available GSC dimensions from JSON file"""
@@ -1011,6 +1030,43 @@ def list_sites():
         List of verified sites with their permission levels.
     """
     return list_gsc_sites()
+
+
+@mcp.tool(annotations=_ANNOTATIONS_WRITE_API)
+@instrument
+def add_site(site_url: str):
+    """
+    WRITE — add a site property to the connected Search Console account (sites.add).
+
+    This is a write call: it creates a property in Search Console. It is disabled
+    unless the server runs with GSC_ENABLE_ADMIN_WRITES=1. Adding a property does
+    not verify ownership; the calling account also needs permission to add sites.
+
+    Args:
+        site_url: Property to add, e.g. "https://example.com/" (URL-prefix) or
+            "sc-domain:example.com" (Domain property). A bare domain is treated
+            as an sc-domain: property.
+
+    Returns:
+        The added property or error details.
+    """
+    if not _admin_writes_enabled():
+        return _admin_writes_blocked("add_site")
+    target = (site_url or "").strip()
+    if not target:
+        return {"error": "Invalid site_url: provide the property to add, e.g. 'https://example.com/' or 'sc-domain:example.com'."}
+    if not target.startswith(("http://", "https://", "sc-domain:", "sc-creator-profile:")):
+        target = _resolve_site_url(target)
+    try:
+        service = get_gsc_service()
+        _execute_with_retry(lambda: service.sites().add(siteUrl=target).execute())
+        return {"success": f"Site property added: {target}", "site_url": target}
+    except Exception as e:
+        brief = _api_error_text(e, "adding a site property")
+        if brief:
+            return {"error": brief}
+        return {"error": f"Error adding site property: {str(e)}"}
+
 
 @mcp.tool(annotations=_ANNOTATIONS_READ_LOCAL)
 @instrument
@@ -2213,15 +2269,20 @@ def get_sitemaps(site_url: str | None = None):
 @instrument
 def submit_sitemap(sitemap_url: str, site_url: str | None = None):
     """
-    Submit a sitemap to Google Search Console.
-    
+    WRITE — submit a sitemap to Google Search Console (sitemaps.submit).
+
+    This is a write call: it registers a sitemap on the property. It is disabled
+    unless the server runs with GSC_ENABLE_ADMIN_WRITES=1.
+
     Args:
         sitemap_url: Full URL of the sitemap to submit
         site_url: Target site URL (defaults to configured site)
-        
+
     Returns:
         Success message or error details.
     """
+    if not _admin_writes_enabled():
+        return _admin_writes_blocked("submit_sitemap")
     try:
         target_site = _resolve_site_url(site_url)
         if not target_site:
@@ -2245,15 +2306,20 @@ def submit_sitemap(sitemap_url: str, site_url: str | None = None):
 @instrument
 def delete_sitemap(sitemap_url: str, site_url: str | None = None):
     """
-    Delete a sitemap from Google Search Console.
-    
+    WRITE (destructive) — delete a sitemap from Google Search Console (sitemaps.delete).
+
+    This is a write call: it removes the sitemap from the property. It is disabled
+    unless the server runs with GSC_ENABLE_ADMIN_WRITES=1.
+
     Args:
         sitemap_url: Full URL of the sitemap to delete
         site_url: Target site URL (defaults to configured site)
-        
+
     Returns:
         Success message or error details.
     """
+    if not _admin_writes_enabled():
+        return _admin_writes_blocked("delete_sitemap")
     try:
         target_site = _resolve_site_url(site_url)
         if not target_site:

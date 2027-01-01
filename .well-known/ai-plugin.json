@@ -3,7 +3,7 @@
   "name_for_human": "Google Search Console (GSC) MCP Server",
   "name_for_model": "google_search_console_mcp",
   "description_for_human": "Google Search Console MCP server for search performance analytics, keyword rankings, URL inspection, and sitemaps.",
-  "description_for_model": "Google Search Console (GSC) MCP Server: Google Search Console MCP server for search performance analytics, keyword rankings, URL inspection, and sitemaps. Tools available: get_search_analytics, list_sites, inspect_url, list_sitemaps, submit_sitemap, delete_sitemap, skill_read, skills_list",
+  "description_for_model": "Google Search Console (GSC) MCP Server: Google Search Console MCP server for search performance analytics, keyword rankings, URL inspection, and sitemaps. Tools available: get_search_analytics, list_sites, add_site, inspect_url, get_sitemaps, submit_sitemap, delete_sitemap, skill_read, skills_list",
   "auth": {
     "type": "none"
   },

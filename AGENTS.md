@@ -43,7 +43,8 @@ A production MCP server for **Google Search Console (GSC)**. It provides direct 
 - `get_search_analytics`: Query organic clicks, impressions, CTR, and average position grouped by query, page, country, device, and date.
 - `list_sites`: List all verified properties accessible to the service account.
 - `inspect_url`: Real-time URL indexing status, crawl issues, canonicalization, and mobile usability check.
-- `list_sitemaps`, `submit_sitemap`, `delete_sitemap`: Manage XML sitemaps.
+- `get_sitemaps`, `submit_sitemap`, `delete_sitemap`: Manage XML sitemaps.
+- `add_site`: **Write** — add a site property to the account (`sites.add`). Write tools (`add_site`, `submit_sitemap`, `delete_sitemap`) are disabled unless the server runs with `GSC_ENABLE_ADMIN_WRITES=1`.
 - `skill_read` / `skills_list`: Load built-in SEO diagnostic playbooks.
 
 ---
