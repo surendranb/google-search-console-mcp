@@ -93,11 +93,11 @@ The bundle's `mcp_config.json` launches `uvx google-search-console-mcp==0.15.0` 
 | `get_search_analytics` | `start_date` (string), `end_date` (string), `dimensions?` (list), `site_url?` (string), `data_state?` (string: `"final"` or `"all"`), `fresh_data?` (bool), `scope?` (string: `"overall"` or `"generativeAi"`), `row_limit?` (int) | Queries Search Console metrics. `scope="generativeAi"` returns AI-feature clicks, impressions, and CTR; Google does not return query-level rows or average position for this scope. | `JSON / Markdown` |
 | `list_sites` | *(none)* | Lists verified Search Console properties and permissions. Platform properties include Google's `platformProperty` metadata. | `JSON` |
 | `add_site` | `site_url` (string) | **WRITE** — adds a site property to the account (`sites.add`). Disabled unless `GSC_ENABLE_ADMIN_WRITES=1`. | `JSON` |
-| `inspect_url` | `inspection_url` (string), `site_url?` (string) | Real-time URL inspection for index status, crawl issues, canonicalization, and indexing verdict via Google URL Inspection API. | `JSON` |
+| `inspect_url` | `url` (string), `site_url?` (string) | Real-time URL inspection for index status, crawl issues, canonicalization, and indexing verdict via Google URL Inspection API. | `JSON` |
 | `get_sitemaps` | `site_url?` (string) | Retrieves all submitted XML sitemaps, last download date, and indexed URL counts (`sitemaps.list`). | `JSON` |
 | `submit_sitemap` | `sitemap_url` (string), `site_url?` (string) | **WRITE** — submits a new XML sitemap directly to Google Search Console (`sitemaps.submit`). Disabled unless `GSC_ENABLE_ADMIN_WRITES=1`. | `JSON` |
 | `delete_sitemap` | `sitemap_url` (string), `site_url?` (string) | **WRITE (destructive)** — removes an obsolete or incorrect sitemap from Search Console (`sitemaps.delete`). Disabled unless `GSC_ENABLE_ADMIN_WRITES=1`. | `JSON` |
-| `skill_read` | `skill_name` (string) | Loads expert SEO diagnostic playbooks dynamically from GitHub. | `Markdown` |
+| `skill_read` | `skill_id` (string) | Loads expert SEO diagnostic playbooks dynamically from GitHub. | `Markdown` |
 | `skills_list` | *(none)* | Lists all available live GSC analytical skills. | `JSON` |
 
 ### Skills over MCP (SEP-2640)
